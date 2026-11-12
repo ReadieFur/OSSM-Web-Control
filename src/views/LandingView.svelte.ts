@@ -5,6 +5,8 @@ import { CancellationTokenSource, isClientBleCapable } from "ossm-ble-web";
 import { BleInitializer, type BleProvidersResult } from "$lib/services/BleInitializer";
 import type { ResolveReject } from "$lib/utils/Helpers.svelte";
 import { ValenceProvider } from "$lib/services/ValenceProvider.svelte";
+import FirmwareFlasher from "./FirmwareFlasher.svelte";
+import { FirmwareFlasher as FirmwareFlasherStatic } from "./FirmwareFlasher.svelte.ts";
 
 interface NavigatorUAData {
     userAgentData?: {
@@ -12,9 +14,7 @@ interface NavigatorUAData {
     };
 }
 
-export interface LandingViewProps extends ViewManagerProps {
-    readonly viewManager: ViewManager;
-}
+export type LandingViewProps = ViewManagerProps
 
 const DEFAULT_CONNECTION_TIMEOUT = 30_000;
 const IPV4_OR_HOSTNAME_REGEX = /^(?:\d{1,3}(?:\.\d{1,3}){3}|(?:(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$/i;
@@ -24,6 +24,7 @@ export class LandingView {
     isPwaInstalling = $state<boolean>(false);
     showInstallButton = $derived(this._pwaInstallContext !== null);
     isBleSupported = $state<boolean | null>(null);
+    isFlasherSupported = $state<boolean | null>(null);
     isSecureContext = $state<boolean>(true);
     platform = $state<string | undefined>(undefined);
     infoDialog: {
@@ -74,6 +75,9 @@ export class LandingView {
         } else {
             this.isBleSupported = true;
         }
+
+        this.isFlasherSupported = FirmwareFlasherStatic.isSupported();
+        if (!this.isFlasherSupported) console.log("[Serial] Not supported");
     }
     // #endregion
 
@@ -121,12 +125,6 @@ export class LandingView {
         let cts = CancellationTokenSource.createWithTimeout(DEFAULT_CONNECTION_TIMEOUT, "Connection timed out");
 
         try {
-            this.infoDialog = {
-                state: "info",
-                message: "Connecting to BLE device...",
-                extra: "This can take a moment"
-            };
-
             const providers = await BleInitializer.pairDeviceAndDiscoverProviders(cts.token);
             if (providers.length === 0)
                 throw new DOMException("Failed to find a matching provider for the selected device", "OperationError");
@@ -186,11 +184,8 @@ export class LandingView {
             this.infoDialog = {
                 state: "error",
                 title: "Failed to connect to device",
+                extra: error instanceof Error ? error.message : undefined
             };
-
-            if (error instanceof Error) {
-                this.infoDialog.extra = error.message;
-            }
         } finally {
             cts.dispose();
             this.discoveredBleProviders = undefined;
@@ -272,6 +267,40 @@ export class LandingView {
             this.#valenceCts = undefined;
             cts.dispose();
             this.isConnecting = false;
+        }
+    }
+
+    // #region Firmware flasher
+    async flashFirmware(): Promise<void> {
+        if (this.isConnecting) return;
+        this.isConnecting = true;
+
+        this.infoDialog = {
+            state: "info",
+            message: "Connecting to USB device...",
+            extra: "Please make sure you have the CP210x driver installed"
+        };
+
+        try {
+            this.viewManager.setViewAndProps(FirmwareFlasher, {
+                viewManager: this.viewManager,
+                ...await FirmwareFlasherStatic.bootstrap()
+            });
+        } catch (error) {
+            const allowedErrors: string[] = ["NotFoundError"];
+            if (error instanceof DOMException && allowedErrors.includes(error.name))
+                return;
+
+            console.error("[Serial] Connection failed:", error);
+            this.infoDialog = {
+                state: "error",
+                title: "Failed to connect to device",
+                extra: error instanceof Error ? error.message : undefined
+            };
+        } finally {
+            this.isConnecting = false;
+            if (this.infoDialog?.state !== "error")
+                this.infoDialog = null;
         }
     }
     // #endregion
