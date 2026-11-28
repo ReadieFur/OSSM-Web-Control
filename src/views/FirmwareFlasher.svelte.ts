@@ -132,6 +132,7 @@ export class FirmwareFlasher implements Disposable {
         return timestamp;
     }
 
+    // Results are not cached locally since the service worker saves them and they are small enough that saving them in the service worker is acceptable
     async #downloadBinary(sourceKey: string, binary: string): Promise<Uint8Array> {
         const logTag = this.#generateLogId();
         let logString = `[Download] ${binary}:`;

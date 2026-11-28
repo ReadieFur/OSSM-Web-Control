@@ -30,6 +30,7 @@
             {/each}
         </div>
         <div class="firmware-options">
+            <!-- TODO: Disable components dynamically -->
             <div>
                 <div>
                     <label for="firmware-select">Firmware</label>
@@ -55,6 +56,7 @@
                         labelPosition="right">
                         Erase Flash
                     </CheckboxInput>
+                    <!-- TODO: Set the background of this button as the upload progress -->
                     <Button
                         icon="developer_board"
                         onclick={self.onFlashButtonClicked.bind(self)}>
