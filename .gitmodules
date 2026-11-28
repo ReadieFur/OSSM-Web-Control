@@ -1,3 +1,6 @@
 [submodule "src/lib/ossm-ble-web"]
 	path = src/lib/ossm-ble-web
 	url = https://github.com/ReadieFur/OSSM-BLE-Web.git
+[submodule "lib/valance"]
+	path = lib/valance
+	url = https://github.com/openvalence/Valence
