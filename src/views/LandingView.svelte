@@ -3,11 +3,14 @@
     import InfoContainer from "$component/InfoContainer.svelte";
     import { svelteFade } from "$lib/utils/Animation.svelte";
 	import Button from "$component/Button.svelte";
+	import TextInput from "$component/TextInput.svelte";
+    import "./LandingView.scss";
 
     let props: LandingViewProps = $props();
     const self = new LandingView(() => props);
 
     const noPulse = $derived(self.discoveredBleProviders !== undefined);
+    const disableConnectionSelectors = $derived(self.isConnecting || self.showValancePreflightMenu);
 </script>
 
 <main>
@@ -22,14 +25,14 @@
                     class="space-between"
                     iconPosition="left"
                     icon="bluetooth_searching"
-                    disabled={self.isConnecting}
+                    disabled={disableConnectionSelectors}
                     onclick={self.connectBleDevice.bind(self)}>
                     Connect OSSM
                 </Button>
             {:else}
                 <InfoContainer
                     state="error"
-                    title="Unsupported Browser"
+                    title="BLE Unsupported"
                     message="Your browser does not support the required Bluetooth features"
                 >
                     {#if self.platform === "Windows" || self.platform === "Linux" || self.platform === "Macintosh" || self.platform === "Android"}
@@ -51,6 +54,34 @@
                     {/if}
                 </InfoContainer>
             {/if}
+
+            <Button
+                class="space-between"
+                iconPosition="left"
+                icon="lan"
+                disabled={disableConnectionSelectors}
+                onclick={() => self.showValancePreflightMenu = true}>
+                Connect to Valance
+            </Button>
+            {#if self.showValancePreflightMenu}
+                <div class="valance-preflight-menu">
+                    <Button
+                        icon="close"
+                        aria-label="Cancel"
+                        onclick={() => self.showValancePreflightMenu = false}/>
+                    <TextInput
+                        bind:value={self.valanceAddress}
+                        placeholder="Valance IP/Hostname"
+                        aria-label="Valance IP/Hostname"/>
+                    <Button
+                        icon="login"
+                        aria-label="Connect"
+                        disabled={self.isConnecting || !self.valanceAddress.trim()}
+                        onclick={() => {}}/>
+                </div>
+            {/if}
+
+            <hr>
 
             {#if self.showInstallButton}
                 <button
@@ -101,9 +132,3 @@
         {/if}
     </section>
 </main>
-
-<style lang="scss">
-.landing-view {
-    user-select: none;
-}
-</style>

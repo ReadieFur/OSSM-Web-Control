@@ -23,6 +23,7 @@ export class LandingView {
     isBleSupported = $state<boolean | null>(null);
     isSecureContext = $state<boolean>(true);
     platform = $state<string | undefined>(undefined);
+    showValancePreflightMenu = $state(false);
 
     get viewManager() { return this.getProps().viewManager; }
 
@@ -197,5 +198,7 @@ export class LandingView {
                 this.infoDialog = null;
         }
     }
+
+    valanceAddress = $state("");
     // #endregion
 }
