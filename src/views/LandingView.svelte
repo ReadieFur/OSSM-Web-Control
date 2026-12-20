@@ -11,6 +11,7 @@
 
     const noPulse = $derived(self.discoveredBleProviders !== undefined);
     const disableConnectionSelectors = $derived(self.isConnecting || self.showValancePreflightMenu);
+    const showExtrasSection = $derived(self.showInstallButton);
 </script>
 
 <main>
@@ -81,7 +82,9 @@
                 </div>
             {/if}
 
-            <hr>
+            {#if showExtrasSection}
+            <hr transition:svelteFade>
+            {/if}
 
             {#if self.showInstallButton}
                 <button
