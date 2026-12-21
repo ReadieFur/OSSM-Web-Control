@@ -2,7 +2,7 @@ import { SvelteMap, type SvelteSet } from "svelte/reactivity";
 import { State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
 import { type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
 import * as Valence from "$lib/valence/clients/js/index.js";
-import { Valence_createSessionWithTokenProvider, type ValenceEvents, type ValencePairGrant, type ValenceSession, type ValenceWelcome } from "./Valence.d"
+import { Valence_createSessionWithTokenProvider, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSession, type ValenceWelcome } from "./Valence.d"
 import * as ValenceRegistryVocab from "$lib/valence/clients/js/generated/registry_vocab.js"
 import { isDevMode } from "$lib/utils/Helpers.svelte";
 
@@ -29,7 +29,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			ct.throwIfCancellationRequested();
 			return instance;
 		} catch (error) {
-			await instance.disconnect();
+			try { await instance.disconnect(); } catch { /* Ignore */ }
 			throw error;
 		} finally {
 			ctCb.unregister();
@@ -105,78 +105,68 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		let reject: (reason?: unknown) => void;
 		const promise = new Promise<void>((_resolve, _reject) => { resolve = _resolve; reject = _reject; });
 
-		// Setup begin callbacks
-		const ctCb = ct?.register(() => reject(new DOMException("Connection cancelled", "AbortError")));
-
-		let settled = false;
-		const resolveWhenAuthorized = () => {
-			if (this.#pairing.roles < REQUIRED_ACCESS_LEVEL) return;
-			settled = true;
-			resolve();
-		};
-
 		// Register callbacks
-		type EventName = keyof ValenceEvents;
-		type EventHandler<K extends EventName> = ValenceEvents[K];
-		const beginLifecycleCallbacks: (() => void)[] = [];
-		const teardownBeginHooks: (() => void)[] = [];
-		const installLive: (() => void)[] = [];
-		const register = <K extends EventName>(
+		const setupHooks: (() => void)[] = [];
+		const installLiveCallbacks: (() => void)[] = [];
+		const registerWithSetupHook = <K extends keyof ValenceEvents>(
 			event: K,
-			base: EventHandler<K> | readonly EventHandler<K>[],
-			beginHook?: ValenceEvents[K]
+			base: ValenceEvents[K] | readonly ValenceEvents[K][] | undefined,
+			setupHook?: ValenceEvents[K]
 		) => {
 			const session = this.#session;
 			if (!session) return;
 
-			const bases = Array.isArray(base) ? base : [base];
+			const bases = base === undefined
+				? []
+				: Array.isArray(base)
+					? base
+					: [base];
 
-			// If no begin hook is defined then register immediately and never unregister
-			if (!beginHook) {
-				for (const fn of bases)
-					session.on(event, fn);
-				return;
-			}
-
-			const handler = (async (...args: Parameters<EventHandler<K>>) => {
+			const handler = (async (...args: Parameters<ValenceEvents[K]>) => {
 				try {
 					// If a begin hook was defined then wrap the calls in a failable state, call base, then hook
-					await Promise.all(bases.map((fn) => (fn as (...a: typeof args) => unknown)(...args)));
-					await (beginHook as (...a: typeof args) => unknown)(...args);
-					resolveWhenAuthorized();
+					await Promise.all(bases.map(fn => (fn as (...a: typeof args) => unknown)(...args)));
+					await (setupHook as (...a: typeof args) => unknown)(...args);
+
+					// Resolve once authorized
+					if (this.#pairing.roles >= REQUIRED_ACCESS_LEVEL)
+						resolve();
 				} catch (error) {
+					// Setup will throw if the session state is invalid (e.g. authorization denied)
 					this.#session?.close();
 					reject(error);
 				}
-			}) as unknown as EventHandler<K>;
+			}) as unknown as ValenceEvents[K];
 
-			teardownBeginHooks.push(session.on(event, handler));
+			setupHooks.push(session.on(event, handler));
 
-			installLive.push(() => {
-				const liveSession = this.#session;
-				if (!liveSession) return;
-				for (const fn of bases)
-					liveSession.on(event, fn);
-			});
+			if (bases.length > 0) {
+				installLiveCallbacks.push(() => {
+					const liveSession = this.#session;
+					if (!liveSession) return;
+
+					for (const fn of bases)
+						liveSession.on(event, fn);
+				});
+			}
 		};
 
-		register("welcome", this.#onWelcome.bind(this), this.#onWelcome_Setup.bind(this));
-		register("live", this.#onLive.bind(this), this.#onLive_Setup.bind(this));
-		register("pairGrant", this.#onPairGrant.bind(this), this.#onPairGrant_Setup.bind(this));
-
+		const ctCb = ct?.register(() => reject(new DOMException("Connection cancelled", "AbortError")));
+		registerWithSetupHook("welcome", this.#onWelcome.bind(this), this.#setup_onWelcome.bind(this));
+		registerWithSetupHook("pairGrant", undefined, this.#setup_onPairGrant.bind(this));
+		registerWithSetupHook("event", undefined, this.#setup_onEvent.bind(this));
 		// If the connection closes before we have setup then consider it a failure
-		beginLifecycleCallbacks.push(this.#session.on("close", () => reject(new DOMException("Valence connection closed", "NetworkError"))));
+		setupHooks.push(this.#session.on("close", () => reject(new DOMException("Valence connection closed", "NetworkError"))));
 
 		// Begin the session lifecycle & await for ready
 		try {
 			ct?.throwIfCancellationRequested();
 			this.#session.connect();
 			await promise;
-			installLive.forEach(install => install());
+			installLiveCallbacks.forEach(install => install());
 		} finally {
 			ctCb?.unregister();
-			teardownBeginHooks.splice(0).forEach(unregister => unregister());
-			beginLifecycleCallbacks.splice(0).forEach(unregister => unregister());
+			setupHooks.splice(0).forEach(unregister => unregister());
 		}
 	}
 
@@ -241,7 +231,8 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 
 	disconnect(): Promise<void> {
-		throw new Error("Method not implemented.");
+		// throw new Error("Method not implemented.");
+		return Promise.resolve();
 	}
 
 	// #region Lifecycle callbacks
@@ -256,21 +247,11 @@ export class ValenceProvider implements OssmProvider, Disposable {
 
 		this.#pairing.modes = info.pairingModes ?? 0;
 	}
-
-	async #onLive(): Promise<void> {
-	}
-
-	async #onPairGrant(grant: ValencePairGrant): Promise<void> {
-		if (grant?.role != null)
-			this.#pairing.roles = grant.role;
-
-		if (grant?.token && this.#session?.origin)
-			Valence.setPairedToken(ValenceProvider.#getTokenKey(this.#hubId, this.#session.origin), grant.token);
-	}
 	// #endregion
 
 	// #region Setup callbacks
-	async #onWelcome_Setup(info: ValenceWelcome): Promise<void> {
+	async #setup_onWelcome(info: ValenceWelcome): Promise<void> {
+		this.#pairing.roles = info.roles ?? Valence.ACCESS.watch;
 		if (!this.#session || this.#pairing.roles >= REQUIRED_ACCESS_LEVEL) return;
 
 		if ((this.#pairing.modes & Valence.PAIRING_MODE.knock_approve)
@@ -278,12 +259,44 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			this.#pairing.sent = this.#session.sendPairReq({ role: REQUIRED_ACCESS_LEVEL });
 	}
 
-	async #onLive_Setup(): Promise<void> {
+	async #setup_onPairGrant(grant: ValencePairGrant): Promise<void> {
+		if (grant?.role != null)
+			this.#pairing.roles = grant.role;
+
+		if (this.#pairing.roles < REQUIRED_ACCESS_LEVEL) {
+			// Clear possible stored token if permissions are invalid (allows for new token generation on next attempt, stops device from discarding request after denial)
+			if (this.#session) Valence.clearPairedToken(ValenceProvider.#getTokenKey(this.#hubId, this.#session.origin));
+			throw new DOMException("Pairing was accepted without required access", "InvalidAccessError");
+		}
+
+		// Only save token if the permissions were granted
+		if (grant?.token && this.#session?.origin)
+			Valence.setPairedToken(ValenceProvider.#getTokenKey(this.#hubId, this.#session.origin), grant.token);
 	}
 
-	async #onPairGrant_Setup(grant: ValencePairGrant): Promise<void> {
-		if (this.#pairing.roles < REQUIRED_ACCESS_LEVEL)
-			throw new DOMException("Pairing was accepted without required access", "InvalidAccessError");
+	async #setup_onEvent(event: ValenceEvent): Promise<void> {
+		if (event.channel !== ValenceRegistryVocab.CORE_CHANNEL.pairing_events)
+			return;
+
+		switch (event.kind) {
+			case Valence.PAIRING_EVENT_KIND.window_opened:
+				this.#session?.sendPairReq({ role: REQUIRED_ACCESS_LEVEL });
+				break;
+			case Valence.PAIRING_EVENT_KIND.denied:
+			case Valence.PAIRING_EVENT_KIND.expired:
+				if (
+					event.body?.instance_id instanceof Uint8Array
+					&& Valence.bytesEqual(event.body.instance_id, Valence.getInstanceId())
+				) {
+					throw new DOMException(
+						event.kind === Valence.PAIRING_EVENT_KIND.denied
+							? "Valence pairing was denied"
+							: "Valence pairing request expired",
+						"InvalidAccessError"
+					);
+				}
+				break;
+		}
 	}
 	// #endregion
 

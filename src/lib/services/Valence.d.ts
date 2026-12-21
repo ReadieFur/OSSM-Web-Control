@@ -113,3 +113,22 @@ type ValenceError = { kind: string; code?: number; codeName?: string; detail?: s
 type ValenceClose = { code: number | undefined; reason: string | undefined; willReconnect: boolean };
 
 type ValenceAdmission = Record<string, unknown>;
+
+type ValenceEvent = {
+	channel: number;
+	channelName: string | null;
+	kind: number;
+	seqOfState: number | null;
+	timestamp: number | null;
+	body: Record<string, unknown> | null;
+};
+
+type ValenceNack = {
+	code: number;
+	name: string;
+	channel: number;
+	detail: string | null;
+	intentId: number | null;
+	intentSeq: number | null;
+	retryAfterMs: number | null;
+};
