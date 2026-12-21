@@ -203,7 +203,10 @@ export class LandingView {
 
     // #Valence
     showValencePreflightMenu = $state(false);
-    valenceAddress = $state("");
+    valenceAddress = $state((function() {
+        try { return localStorage?.getItem("valence.last-host") ?? "" }
+        catch { return ""; }
+    })());
     #valenceCts?: CancellationTokenSource;
 
     cancelValenceConnection(): void {
@@ -240,6 +243,7 @@ export class LandingView {
 
             const providerInstance = await ValenceProvider.initializeViaWebSocket(host, cts.token, status => {
             });
+            try { localStorage?.setItem("valence.last-host", host); } catch { /* Ignore */ }
 
             this.showValencePreflightMenu = false;
             this.viewManager.setViewAndProps(MainControlView, { viewManager: this.viewManager, ossmProvider: providerInstance });
