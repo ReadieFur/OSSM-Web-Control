@@ -10,7 +10,7 @@
     const self = new LandingView(() => props);
 
     const noPulse = $derived(self.discoveredBleProviders !== undefined);
-    const disableConnectionSelectors = $derived(self.isConnecting || self.showValancePreflightMenu);
+    const disableConnectionSelectors = $derived(self.isConnecting || self.showValencePreflightMenu);
     const showExtrasSection = $derived(self.showInstallButton);
 </script>
 
@@ -61,41 +61,27 @@
                 iconPosition="left"
                 icon="lan"
                 disabled={disableConnectionSelectors}
-                onclick={() => self.showValancePreflightMenu = true}>
-                Connect to Valance
+                onclick={() => self.showValencePreflightMenu = true}>
+                Connect to Valence
             </Button>
-            {#if self.showValancePreflightMenu}
-                <div class="valance-preflight-menu">
+            {#if self.showValencePreflightMenu}
+                <div class="valence-preflight-menu">
                     <Button
                         icon="close"
                         aria-label="Cancel"
-                        onclick={() => self.showValancePreflightMenu = false}/>
+                        onclick={self.cancelValenceConnection.bind(self)}/>
                     <TextInput
-                        bind:value={self.valanceAddress}
-                        placeholder="Valance IP/Hostname"
-                        aria-label="Valance IP/Hostname"/>
+                        bind:value={self.valenceAddress}
+                        disabled={self.isConnecting}
+                        placeholder="Valence IP/Hostname"
+                        aria-label="Valence IP/Hostname"/>
                     <Button
                         icon="login"
                         aria-label="Connect"
-                        disabled={self.isConnecting || !self.valanceAddress.trim()}
-                        onclick={() => {}}/>
+                        disabled={self.isConnecting || !self.valenceAddress.trim()}
+                        onclick={self.connectValenceDevice.bind(self)}/>
                 </div>
             {/if}
-
-            {#if showExtrasSection}
-            <hr transition:svelteFade>
-            {/if}
-
-            {#if self.showInstallButton}
-                <button
-                    class="space-between"
-                    disabled={self.isPwaInstalling}
-                    onclick={self.installPWA.bind(self)}
-                    transition:svelteFade>
-                    <span class="material-symbol" data-icon="deployed_code_update"></span>Install PWA
-                </button>
-            {/if}
-
         {:else}
             <InfoContainer
                 state="error"
@@ -132,6 +118,20 @@
                 onclick={() => {self.discoveredBleProviders?.solver.reject(new DOMException("User cancelled the operation", "NotFoundError"))}}>
                 Cancel
             </Button>
+        {/if}
+
+        {#if showExtrasSection}
+        <hr transition:svelteFade>
+        {/if}
+        
+        {#if self.showInstallButton}
+            <button
+                class="space-between"
+                disabled={self.isPwaInstalling}
+                onclick={self.installPWA.bind(self)}
+                transition:svelteFade>
+                <span class="material-symbol" data-icon="deployed_code_update"></span>Install PWA
+            </button>
         {/if}
     </section>
 </main>
