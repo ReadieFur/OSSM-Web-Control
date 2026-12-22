@@ -1,8 +1,8 @@
-import { SvelteMap, type SvelteSet } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
 import { type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
 import * as Valence from "$lib/valence/clients/js/index.js";
-import { Valence_createSessionWithTokenProvider, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSession, type ValenceWelcome } from "./Valence.d"
+import { Valence_createSessionWithTokenProvider, type ValenceCatalogEntry, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSafety, type ValenceSession, type ValenceWelcome } from "./Valence.d"
 import * as ValenceRegistryVocab from "$lib/valence/clients/js/generated/registry_vocab.js"
 import { isDevMode } from "$lib/utils/Helpers.svelte";
 
@@ -39,7 +39,14 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	readonly maxUpdateRateHz = 20;
 	state: State = $state(State.Disconnected);
 	patterns: SvelteMap<number, Pattern> = new SvelteMap<number, Pattern>();
-	settings?: SvelteSet<ReactiveSetting> | undefined;
+	readonly settings: SvelteSet<ReactiveSetting> = new SvelteSet([
+		{
+			friendlyName: "Home Rail",
+			type: "button",
+			icon: "linear_scale",
+			action: () => this.#homeRail().catch(console.error)
+		}
+	]);
 	#playState: PlayState = $state({
 		patternId: 0,
 		depth: 0,
@@ -63,6 +70,14 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		sent: false,
 		roles: Valence.ACCESS.watch
 	};
+	#safety: ValenceSafety | null = null;
+	readonly #homing: {
+		action?: { channelId: number; key: number; value: number },
+		requestPending: boolean
+	} = {
+		action: undefined,
+		requestPending: false
+	}
 
 	constructor(host: string) {
 		this.#host = host;
@@ -128,6 +143,9 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		registerSetupCallback("event", this.#setup_onEvent.bind(this));
 		// If the connection closes before we have setup then consider it a failure
 		registerSetupCallback("close", () => reject(new DOMException("Valence connection closed", "NetworkError")));
+		this.#session.on("safety", this.#onSafety.bind(this));
+		this.#session.on("catalog", this.#onCatalog.bind(this));
+		this.#session.on("close", this.#onClose.bind(this));
 
 		// Begin the session lifecycle & await for ready
 		try {
@@ -211,13 +229,6 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		this.#session?.close();
 	}
 
-	// #region Lifecycle callbacks
-	async #onWelcome(info: ValenceWelcome): Promise<void> {
-		if ((info.identity?.hub_instance_id ?? null) !== this.#hubId || (info.roles ?? Valence.ACCESS.watch) < REQUIRED_ACCESS_LEVEL)
-			this.disconnect();
-	}
-	// #endregion
-
 	// #region Setup callbacks
 	async #setup_onWelcome(info: ValenceWelcome): Promise<void> {
 		this.#pairing.roles = info.roles ?? Valence.ACCESS.watch;
@@ -276,6 +287,71 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 	// #endregion
 
+	// #region Lifecycle callbacks
+	async #onWelcome(info: ValenceWelcome): Promise<void> {
+		if ((info.identity?.hub_instance_id ?? null) !== this.#hubId || (info.roles ?? Valence.ACCESS.watch) < REQUIRED_ACCESS_LEVEL)
+			this.disconnect();
+	}
+
+	#onSafety(safety: ValenceSafety | null): void {
+		this.#safety = safety;
+
+		if (safety?.estopLatched)
+			this.state = State.EmergencyStop;
+	}
+
+	#onCatalog(entries: ValenceCatalogEntry[]): void {
+		this.#homing.action = undefined;
+
+		for (const entry of entries) {
+			if (entry.clsName !== "INTENT") continue;
+
+			// Get homing intent
+			for (const field of entry.schema ?? []) {
+				if (field.role !== "action.home" || !field.options) continue;
+
+				const value = field.options.findIndex(option => option.toLowerCase() === "home");
+				if (value < 0) continue;
+
+				this.#homing.action = { channelId: entry.id, key: field.key, value };
+				return;
+			}
+		}
+	}
+
+	#onClose(): void {
+		this.#safety = null;
+		this.#homing.action = undefined;
+	}
+	// #endregion
+
+	// #region UI methods
+	async #homeRail(): Promise<void> {
+		if (!this.#session?.isLive)
+			throw new DOMException("Valence session is not live", "InvalidStateError");
+		if (!this.#homing.action)
+			throw new DOMException("Device does not expose a home action", "NotSupportedError");
+		if (!this.#safety)
+			throw new DOMException("Valence safety state is unavailable", "InvalidStateError");
+		if (this.#safety.estopLatched)
+			throw new DOMException("Release the emergency stop before homing", "InvalidStateError");
+		if (!this.#session.canUse(this.#homing.action.channelId, this.#homing.action.key, this.#homing.action.value))
+			throw new DOMException("Session cannot home this device", "InvalidAccessError");
+		if (this.#homing.requestPending)
+			throw new DOMException("Home request is already pending", "InvalidStateError");
+
+		this.#homing.requestPending = true;
+		try {
+			await this.#session.sendIntent(
+				this.#homing.action.channelId,
+				{ [this.#homing.action.key]: this.#homing.action.value },
+				{ timeoutMs: 3000 }
+			);
+		} finally {
+			this.#homing.requestPending = false;
+		}
+	}
+
 	async #updateFromUi(newPlayState: PlayState): Promise<void> {
 		throw new Error("Method not implemented.");
 	}
@@ -283,9 +359,12 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	emergencyStop(): Promise<void> {
 		throw new Error("Method not implemented.");
 	}
+	// #endregion
 
+	// #region Helpers
 	static #getTokenKey(hubId: string | null, origin: { host: string; port?: number }) {
 		if (hubId) return `valence.hub-id.${hubId}`;
 		return origin.host + (origin.port && origin.port !== 82 ? `:${origin.port}` : '');
 	}
+	// #endregion
 }

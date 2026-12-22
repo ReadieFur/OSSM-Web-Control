@@ -132,3 +132,23 @@ type ValenceNack = {
 	intentSeq: number | null;
 	retryAfterMs: number | null;
 };
+
+export type ValenceCatalogField = {
+    name: string;
+    key: number;
+    role?: string;
+    options?: string[];
+};
+
+export type ValenceCatalogEntry = {
+    id: number;
+    clsName: string;
+    layout?: ValenceCatalogField[] | null;
+    schema?: ValenceCatalogField[] | null;
+};
+
+export type ValenceSafety = {
+    estopLatched: boolean;
+    paused: boolean;
+    homeRequired: boolean;
+};
