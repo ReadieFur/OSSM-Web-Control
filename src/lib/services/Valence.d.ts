@@ -18,7 +18,7 @@ export interface ValenceEvents {
 	publishGrant: (grants: ValencePublishGrant[]) => void;
 	state: (channelId: number, sample: Record<string, unknown>, receivedAt: number) => void;
 	safety: (safety: ValenceSafety) => void;
-	"control-owner": (owner: Record<string, unknown>) => void;
+	"control-owner": (owners: ValenceControlOwnerSlot[]) => void;
 	echo: (echo: {
 		intentId: number;
 		cfgGen: number;
@@ -154,3 +154,12 @@ export type ValenceSafety = {
     paused: boolean;
     homeRequired: boolean;
 };
+
+export type ValenceControlOwnerSlot = {
+    src: number;
+    owner: number;
+    kind: number | null;
+    clientKind: string;
+    clientName: string;
+};
+

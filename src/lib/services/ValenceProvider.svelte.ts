@@ -2,7 +2,7 @@ import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { SensationType, State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
 import { type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
 import * as Valence from "$lib/valence/clients/js/index.js";
-import { Valence_createSessionWithTokenProvider, type ValenceCatalogEntry, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSafety, type ValenceSession, type ValenceWelcome } from "./Valence.d"
+import { Valence_createSessionWithTokenProvider, type ValenceCatalogEntry, type ValenceControlOwnerSlot, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSafety, type ValenceSession, type ValenceWelcome } from "./Valence.d"
 import * as ValenceRegistryVocab from "$lib/valence/clients/js/generated/registry_vocab.js"
 import { isDevMode } from "$lib/utils/Helpers.svelte";
 import { KnownPatterns } from "$lib/utils/KnownPatterns";
@@ -86,6 +86,15 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		writeChannel?: number;
 		writeKey?: number;
 	} = {};
+	#control: {
+		sessionId?: number;
+		ownersKnown: boolean;
+		hasOtherOwner: boolean;
+	} = {
+		sessionId: undefined,
+		ownersKnown: false,
+		hasOtherOwner: false
+	};
 
 	constructor(host: string) {
 		this.#host = host;
@@ -155,6 +164,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		this.#session.on("live", this.#onLive.bind(this));
 		this.#session.on("catalog", this.#onCatalog.bind(this));
 		this.#session.on("state", this.#onState.bind(this));
+		this.#session.on("control-owner", this.#onControlOwner.bind(this));
 		this.#session.on("close", this.#onClose.bind(this));
 
 		// Begin the session lifecycle & await for ready
@@ -241,6 +251,8 @@ export class ValenceProvider implements OssmProvider, Disposable {
 
 	// #region Setup callbacks
 	async #setup_onWelcome(info: ValenceWelcome): Promise<void> {
+		this.#control.sessionId = info.sessionId;
+
 		this.#pairing.roles = info.roles ?? Valence.ACCESS.watch;
 		this.#pairing.modes = info.pairingModes ?? 0;
 
@@ -299,27 +311,31 @@ export class ValenceProvider implements OssmProvider, Disposable {
 
 	// #region Lifecycle callbacks
 	async #onWelcome(info: ValenceWelcome): Promise<void> {
-		if ((info.identity?.hub_instance_id ?? null) !== this.#hubId || (info.roles ?? Valence.ACCESS.watch) < REQUIRED_ACCESS_LEVEL)
-			this.disconnect();
+		if (this.#control.sessionId !== info.sessionId) {
+			this.#control = {
+				sessionId: info.sessionId,
+				ownersKnown: false,
+				hasOtherOwner: false
+			};
+		}
+
+		if ((info.identity?.hub_instance_id ?? null) !== this.#hubId
+			|| (info.roles ?? Valence.ACCESS.watch) < REQUIRED_ACCESS_LEVEL
+		){
+			await this.disconnect();
+			return;
+		}
+
+		this.#updateConnectionState();
 	}
 
 	#onSafety(safety: ValenceSafety | null): void {
 		this.#safety = safety;
-
-		if (safety?.estopLatched)
-			this.state = State.EmergencyStop;
-		else if (this.#session?.isLive && !this.#homing.inProgress)
-			this.state = State.Ready;
+		this.#updateConnectionState();
 	}
 
 	#onLive(): void {
-		if (this.#homing.inProgress) {
-			this.state = State.Calibrating;
-		} else {
-			this.state = this.#safety?.estopLatched
-				? State.EmergencyStop
-				: State.Ready;
-		}
+		this.#updateConnectionState();
 	}
 
 	#onCatalog(entries: ValenceCatalogEntry[]): void {
@@ -390,14 +406,18 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		if (typeof flags.homing !== "boolean") return;
 
 		this.#homing.inProgress = flags.homing;
-		if (!this.#session?.isLive) return;
-
-		if (this.#homing.inProgress) {
-			this.state = State.Calibrating;
-		} else {
-			this.state = this.#safety?.estopLatched ? State.EmergencyStop : State.Ready;
-		}
+		this.#updateConnectionState();
 		// #endregion
+	}
+
+	#onControlOwner(owners: ValenceControlOwnerSlot[]): void {
+		this.#control.ownersKnown = true;
+		this.#control.hasOtherOwner = owners.some(owner =>
+			owner.owner !== 0
+			&& (this.#control.sessionId === undefined || owner.owner !== this.#control.sessionId)
+		);
+
+		this.#updateConnectionState();
 	}
 
 	#onClose(): void {
@@ -473,6 +493,20 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	// #endregion
 
 	// #region Helpers
+	#updateConnectionState(): void {
+		if (!this.#session?.isLive) return;
+
+		if (this.#safety?.estopLatched) {
+			this.state = State.EmergencyStop;
+		} else if (this.#homing.inProgress) {
+			this.state = State.Calibrating;
+		} else {
+			this.state = !this.#control.ownersKnown || this.#control.hasOtherOwner
+				? State.Connected
+				: State.Ready;
+		}
+	}
+
 	static #getTokenKey(hubId: string | null, origin: { host: string; port?: number }) {
 		if (hubId) return `valence.hub-id.${hubId}`;
 		return origin.host + (origin.port && origin.port !== 82 ? `:${origin.port}` : '');

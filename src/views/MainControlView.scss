@@ -70,9 +70,11 @@
     $states: (
         disconnected: $red,
         reconnecting: $yellow,
-        estop: $yellow,
         calibrating: $accent-2,
+        connected: $accent-2,
         ready: $green,
+        error: $red,
+        estop: $yellow,
     );
     @each $state, $color in $states {
         &[data-state="#{$state}"] {

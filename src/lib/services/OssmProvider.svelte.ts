@@ -5,6 +5,7 @@ export enum State {
     Disconnected = "disconnected",
     Reconnecting = "reconnecting",
     Calibrating = "calibrating",
+    Connected = "connected",
     Ready = "ready",
     Error = "error",
     EmergencyStop = "estop"
