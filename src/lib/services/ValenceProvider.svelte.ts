@@ -52,12 +52,12 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			icon: "linear_scale",
 			action: () => this.#homeRail().catch(console.error)
 		},
-		// {
-		// 	friendlyName: "Resume Motion",
-		// 	type: "button",
-		// 	icon: "play_arrow",
-		// 	action: () => this.#resumeMotion().catch(console.error)
-		// }
+		{
+			friendlyName: "Resume Motion",
+			type: "button",
+			icon: "play_arrow",
+			action: () => this.#resumeMotion().catch(console.error)
+		}
 	]);
 	#playState: PlayState = $state({
 		patternId: 0,
@@ -642,8 +642,23 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			throw new DOMException("Release ESTOP and complete homing before resuming", "InvalidStateError");
 		if (!this.#safety.paused) return;
 
-		// TODO: Currently broken, doesn't resume for some reason, but never fails, hmmm...
-		await this.#session.sendSafetyIntent(Valence.SAFETY_OP.resume, { timeoutMs: 3000 });
+		let resolveUnpaused!: () => void;
+		let rejectUnpaused!: (reason: unknown) => void;
+		const unpausedPromise = new Promise<void>((resolve, reject) => { resolveUnpaused = resolve; rejectUnpaused = reject; });
+		const unmounts: (() => void)[] = [];
+		unmounts.push(this.#session.on("safety", safety => { if (safety && !safety.paused) resolveUnpaused(); }));
+		unmounts.push(this.#session.on("close", () => rejectUnpaused(new DOMException("Session closed before resume was confirmed", "NetworkError"))));
+		const timeout = window.setTimeout(() => rejectUnpaused(new DOMException("Resume was not confirmed by safety state", "TimeoutError")), 3000);
+
+		try {
+			await Promise.all([
+				this.#session.sendSafetyIntent(Valence.SAFETY_OP.resume, { timeoutMs: 3000 }),
+				unpausedPromise
+			]);
+		} finally {
+			window.clearTimeout(timeout);
+			unmounts.forEach(unmount => unmount());
+		}
 	}
 
 	static #getTokenKey(hubId: string | null, origin: { host: string; port?: number }) {
