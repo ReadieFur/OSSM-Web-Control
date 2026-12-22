@@ -88,13 +88,8 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	} = {};
 	#control: {
 		sessionId?: number;
-		ownersKnown: boolean;
-		hasOtherOwner: boolean;
-	} = {
-		sessionId: undefined,
-		ownersKnown: false,
-		hasOtherOwner: false
-	};
+		hasOtherOwner?: boolean;
+	} = {};
 
 	constructor(host: string) {
 		this.#host = host;
@@ -314,8 +309,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		if (this.#control.sessionId !== info.sessionId) {
 			this.#control = {
 				sessionId: info.sessionId,
-				ownersKnown: false,
-				hasOtherOwner: false
+				hasOtherOwner: undefined
 			};
 		}
 
@@ -411,7 +405,6 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 
 	#onControlOwner(owners: ValenceControlOwnerSlot[]): void {
-		this.#control.ownersKnown = true;
 		this.#control.hasOtherOwner = owners.some(owner =>
 			owner.owner !== 0
 			&& (this.#control.sessionId === undefined || owner.owner !== this.#control.sessionId)
@@ -425,6 +418,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		this.#homing.action = undefined;
 		this.#homing.inProgress = false;
 		this.#pattern = {};
+		this.#control = {};
 	}
 	// #endregion
 
@@ -501,7 +495,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		} else if (this.#homing.inProgress) {
 			this.state = State.Calibrating;
 		} else {
-			this.state = !this.#control.ownersKnown || this.#control.hasOtherOwner
+			this.state = this.#control.hasOtherOwner !== false
 				? State.Connected
 				: State.Ready;
 		}
