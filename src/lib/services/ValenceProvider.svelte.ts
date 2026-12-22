@@ -81,10 +81,16 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		requestPending: false,
 		inProgress: false
 	};
-	#pattern: {
-		stateField?: string;
-		writeChannel?: number;
-		writeKey?: number;
+	#motion: {
+		controlChannel?: number;
+		patternStateField?: string;
+		patternWriteKey?: number;
+		runningStateField?: string;
+		speedStateField?: string;
+		depthStateField?: string;
+		strokeStateField?: string;
+		sensationStateField?: string;
+		sensationWriteKey?: number;
 	} = {};
 	#control: {
 		sessionId?: number;
@@ -352,27 +358,34 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			if (this.#homing.action) break;
 		}
 
-		// #region Patterns
+		// #region Motion
 		this.patterns.clear();
-		this.#pattern = {};
+		
+		const patternEntry = entries.find(entry => entry.id === Valence.CH.PATTERN_STATE);
+		const patternField = patternEntry?.layout?.find(field => field.role === "pattern.select" || field.name === "pattern");
+		const findControlField = (tag: string) => patternEntry?.layout?.find(field => field.role === `pattern.${tag}` || field.name === tag);
+		const sensationField = findControlField("sensation");
 
-		const patternState = entries.find(entry => entry.id === Valence.CH.PATTERN_STATE);
-		const selectField = patternState?.layout?.find(field => field.role === "pattern.select" || field.name === "pattern");
-		if (!selectField?.options) return;
-
-		this.#pattern = {
-			stateField: selectField.name,
-			writeChannel: patternState?.settingChannel,
-			writeKey: selectField.settingKey
+		this.#motion = {
+			controlChannel: patternEntry?.settingChannel,
+			patternStateField: patternField?.name,
+			patternWriteKey: patternField?.settingKey,
+			runningStateField: findControlField("running")?.name,
+			speedStateField: findControlField("speed")?.name,
+			depthStateField: findControlField("depth")?.name,
+			strokeStateField: findControlField("stroke")?.name,
+			sensationStateField: sensationField?.name,
+			sensationWriteKey: sensationField?.settingKey
 		};
 
-		for (const [id, name] of selectField.options.entries()) {
+		for (const [id, name] of (patternField?.options ?? []).entries()) {
 			const known = [...KnownPatterns.values()].find(pattern => pattern.name.trim().toLowerCase() === name.trim().toLowerCase());
+
 			this.patterns.set(id, known
 				? { ...known, name }
 				: {
 					name,
-					description: "Classic Valence pattern",
+					description: "",
 					sensationType: SensationType.Normal
 				}
 			);
@@ -381,11 +394,28 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 
 	#onState(channelId: number, sample: Record<string, unknown>): void {
-		// #region Pattern
-		if (channelId === Valence.CH.PATTERN_STATE && this.#pattern.stateField) {
-			const patternId = sample[this.#pattern.stateField];
-			if (typeof patternId === "number" && Number.isInteger(patternId) && this.patterns.has(patternId))
-				this.#playState = { ...this.#playState, patternId };
+		// #region Motion
+		if (channelId === Valence.CH.PATTERN_STATE) {
+			const getField = (field?: string) => field ? sample[field] : undefined;
+			const patternId = getField(this.#motion.patternStateField);
+			const speed = getField(this.#motion.runningStateField) ? getField(this.#motion.speedStateField) : 0;
+			const depth = getField(this.#motion.depthStateField);
+			const stroke = getField(this.#motion.strokeStateField);
+			const sensation = getField(this.#motion.sensationStateField);
+
+			const insertIf = <K extends keyof PlayState>(key: K, value: unknown /*PlayState[K]*/, condition: boolean): { [P in K]?: PlayState[P] } => {
+				return condition
+					? ({ [key]: value } as { [P in K]?: PlayState[P] })
+					: {};
+			};
+			this.#playState = {
+				...this.#playState,
+				...insertIf("patternId", patternId, typeof patternId === "number" && Number.isInteger(patternId) && this.patterns.has(patternId)),
+				...insertIf("speed", speed, typeof speed === "number" && Number.isFinite(speed)),
+				...insertIf("depth", depth, typeof depth === "number" && Number.isFinite(depth)),
+				...insertIf("stroke", stroke, typeof stroke === "number" && Number.isFinite(stroke)),
+				...insertIf("sensation", sensation, typeof sensation === "number" && Number.isFinite(sensation)),
+			};
 			return;
 		}
 		// #endregion
@@ -417,7 +447,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		this.#safety = null;
 		this.#homing.action = undefined;
 		this.#homing.inProgress = false;
-		this.#pattern = {};
+		this.#motion = {};
 		this.#control = {};
 	}
 	// #endregion
@@ -450,35 +480,6 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 
 	async #updateFromUi(newPlayState: PlayState): Promise<void> {
-		if (newPlayState.patternId === this.#playState.patternId) return;
-
-		if (!this.#session?.isLive) {
-			console.error("Cannot change Valence pattern without a live session.");
-			return;
-		}
-		if (!this.patterns.has(newPlayState.patternId)) {
-			console.error(`Valence does not advertise pattern ${newPlayState.patternId}.`);
-			return;
-		}
-		if (this.#pattern.writeChannel === undefined || this.#pattern.writeKey === undefined) {
-			console.error("Valence catalog does not expose a writable pattern selection.");
-			return;
-		}
-		if (!this.#session.canUse(this.#pattern.writeChannel, this.#pattern.writeKey, newPlayState.patternId)) {
-			console.error("Session cannot select this Valence pattern.");
-			return;
-		}
-
-		try {
-			await this.#session.sendIntent(
-				this.#pattern.writeChannel,
-				{ [this.#pattern.writeKey]: newPlayState.patternId },
-				{ timeoutMs: 3000 }
-			);
-			this.#playState = { ...this.#playState, patternId: newPlayState.patternId };
-		} catch (error) {
-			console.warn("Failed to change Valence pattern:", error);
-		}
 	}
 
 	emergencyStop(): Promise<void> {
