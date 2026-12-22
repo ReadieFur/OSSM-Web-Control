@@ -74,11 +74,13 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	#safety: ValenceSafety | null = null;
 	readonly #homing: {
 		action?: { channelId: number; key: number; value: number },
-		requestPending: boolean
+		requestPending: boolean,
+		inProgress: boolean
 	} = {
 		action: undefined,
-		requestPending: false
-	}
+		requestPending: false,
+		inProgress: false
+	};
 	#pattern: {
 		stateField?: string;
 		writeChannel?: number;
@@ -150,6 +152,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		// If the connection closes before we have setup then consider it a failure
 		registerSetupCallback("close", () => reject(new DOMException("Valence connection closed", "NetworkError")));
 		this.#session.on("safety", this.#onSafety.bind(this));
+		this.#session.on("live", this.#onLive.bind(this));
 		this.#session.on("catalog", this.#onCatalog.bind(this));
 		this.#session.on("state", this.#onState.bind(this));
 		this.#session.on("close", this.#onClose.bind(this));
@@ -305,6 +308,18 @@ export class ValenceProvider implements OssmProvider, Disposable {
 
 		if (safety?.estopLatched)
 			this.state = State.EmergencyStop;
+		else if (this.#session?.isLive && !this.#homing.inProgress)
+			this.state = State.Ready;
+	}
+
+	#onLive(): void {
+		if (this.#homing.inProgress) {
+			this.state = State.Calibrating;
+		} else {
+			this.state = this.#safety?.estopLatched
+				? State.EmergencyStop
+				: State.Ready;
+		}
 	}
 
 	#onCatalog(entries: ValenceCatalogEntry[]): void {
@@ -356,18 +371,39 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 
 	#onState(channelId: number, sample: Record<string, unknown>): void {
-		if (channelId !== Valence.CH.PATTERN_STATE || !this.#pattern.stateField) return;
+		// #region Pattern
+		if (channelId === Valence.CH.PATTERN_STATE && this.#pattern.stateField) {
+			const patternId = sample[this.#pattern.stateField];
+			if (typeof patternId === "number" && Number.isInteger(patternId) && this.patterns.has(patternId))
+				this.#playState = { ...this.#playState, patternId };
+			return;
+		}
+		// #endregion
 
-		const patternId = sample[this.#pattern.stateField];
-		if (typeof patternId !== "number" || !Number.isInteger(patternId) || !this.patterns.has(patternId))
+		if (channelId !== Valence.CH.MOTION) return;
+
+		// #region Homing
+		const flags = sample.flags_bits;
+		if (typeof flags !== "object" || flags === null || !("homing" in flags))
 			return;
 
-		this.#playState = { ...this.#playState, patternId };
+		if (typeof flags.homing !== "boolean") return;
+
+		this.#homing.inProgress = flags.homing;
+		if (!this.#session?.isLive) return;
+
+		if (this.#homing.inProgress) {
+			this.state = State.Calibrating;
+		} else {
+			this.state = this.#safety?.estopLatched ? State.EmergencyStop : State.Ready;
+		}
+		// #endregion
 	}
 
 	#onClose(): void {
 		this.#safety = null;
 		this.#homing.action = undefined;
+		this.#homing.inProgress = false;
 		this.#pattern = {};
 	}
 	// #endregion
