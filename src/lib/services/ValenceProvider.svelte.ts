@@ -105,68 +105,44 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		let reject: (reason?: unknown) => void;
 		const promise = new Promise<void>((_resolve, _reject) => { resolve = _resolve; reject = _reject; });
 
-		// Register callbacks
-		const setupHooks: (() => void)[] = [];
-		const installLiveCallbacks: (() => void)[] = [];
-		const registerWithSetupHook = <K extends keyof ValenceEvents>(
+		const setupCallbacks: (() => void)[] = [];
+		const registerSetupCallback = <K extends keyof ValenceEvents>(
 			event: K,
-			base: ValenceEvents[K] | readonly ValenceEvents[K][] | undefined,
-			setupHook?: ValenceEvents[K]
-		) => {
-			const session = this.#session;
-			if (!session) return;
+			setupCallback: ValenceEvents[K]
+		) => setupCallbacks.push(this.#session!.on(event, (async (...args: Parameters<ValenceEvents[K]>) => {
+			try {
+				await (setupCallback as (...a: Parameters<ValenceEvents[K]>) => unknown)(...args);
 
-			const bases = base === undefined
-				? []
-				: Array.isArray(base)
-					? base
-					: [base];
-
-			const handler = (async (...args: Parameters<ValenceEvents[K]>) => {
-				try {
-					// If a begin hook was defined then wrap the calls in a failable state, call base, then hook
-					await Promise.all(bases.map(fn => (fn as (...a: typeof args) => unknown)(...args)));
-					await (setupHook as (...a: typeof args) => unknown)(...args);
-
-					// Resolve once authorized
-					if (this.#pairing.roles >= REQUIRED_ACCESS_LEVEL)
-						resolve();
-				} catch (error) {
-					// Setup will throw if the session state is invalid (e.g. authorization denied)
-					this.#session?.close();
-					reject(error);
-				}
-			}) as unknown as ValenceEvents[K];
-
-			setupHooks.push(session.on(event, handler));
-
-			if (bases.length > 0) {
-				installLiveCallbacks.push(() => {
-					const liveSession = this.#session;
-					if (!liveSession) return;
-
-					for (const fn of bases)
-						liveSession.on(event, fn);
-				});
+				if (this.#pairing.roles >= REQUIRED_ACCESS_LEVEL)
+                    resolve();
+			} catch (error) {
+				try { this.#session?.close(); } catch { /* Ignore */ }
+                reject(error);
 			}
-		};
+		}) as unknown as ValenceEvents[K]));
 
+		// Install any setup & multi-lifecycle-stage callbacks here:
 		const ctCb = ct?.register(() => reject(new DOMException("Connection cancelled", "AbortError")));
-		registerWithSetupHook("welcome", this.#onWelcome.bind(this), this.#setup_onWelcome.bind(this));
-		registerWithSetupHook("pairGrant", undefined, this.#setup_onPairGrant.bind(this));
-		registerWithSetupHook("event", undefined, this.#setup_onEvent.bind(this));
+		registerSetupCallback("welcome", this.#setup_onWelcome.bind(this));
+		registerSetupCallback("pairGrant", this.#setup_onPairGrant.bind(this));
+		registerSetupCallback("event", this.#setup_onEvent.bind(this));
 		// If the connection closes before we have setup then consider it a failure
-		setupHooks.push(this.#session.on("close", () => reject(new DOMException("Valence connection closed", "NetworkError"))));
+		registerSetupCallback("close", () => reject(new DOMException("Valence connection closed", "NetworkError")));
 
 		// Begin the session lifecycle & await for ready
 		try {
 			ct?.throwIfCancellationRequested();
 			this.#session.connect();
+
+			// Wait for setup (authentication) to complete
 			await promise;
-			installLiveCallbacks.forEach(install => install());
+
+			// Install any post-setup callbacks here:
+			this.#session?.on("welcome", this.#onWelcome.bind(this));
 		} finally {
 			ctCb?.unregister();
-			setupHooks.splice(0).forEach(unregister => unregister());
+			// Unregister any setup-only callbacks
+			setupCallbacks.splice(0).forEach(unregister => unregister());
 		}
 	}
 
@@ -230,33 +206,32 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		}
 	}
 
-	disconnect(): Promise<void> {
-		// throw new Error("Method not implemented.");
-		return Promise.resolve();
+	async disconnect(): Promise<void> {
+		this.state = State.Disconnected;
+		this.#session?.close();
 	}
 
 	// #region Lifecycle callbacks
 	async #onWelcome(info: ValenceWelcome): Promise<void> {
-		if ((info.identity?.hub_instance_id ?? null) !== this.#hubId)
-			throw new DOMException("Valence identity mismatch", "NetworkError");
-
-		this.#pairing.roles = info.roles ?? Valence.ACCESS.watch;
-		const sessionId = typeof info.sessionId === "number" && Number.isInteger(info.sessionId)
-			? info.sessionId
-			: undefined;
-
-		this.#pairing.modes = info.pairingModes ?? 0;
+		if ((info.identity?.hub_instance_id ?? null) !== this.#hubId || (info.roles ?? Valence.ACCESS.watch) < REQUIRED_ACCESS_LEVEL)
+			this.disconnect();
 	}
 	// #endregion
 
 	// #region Setup callbacks
 	async #setup_onWelcome(info: ValenceWelcome): Promise<void> {
 		this.#pairing.roles = info.roles ?? Valence.ACCESS.watch;
-		if (!this.#session || this.#pairing.roles >= REQUIRED_ACCESS_LEVEL) return;
+		this.#pairing.modes = info.pairingModes ?? 0;
 
-		if ((this.#pairing.modes & Valence.PAIRING_MODE.knock_approve)
-			|| (this.#pairing.modes & Valence.PAIRING_MODE.push_to_pair))
-			this.#pairing.sent = this.#session.sendPairReq({ role: REQUIRED_ACCESS_LEVEL });
+		if (this.#pairing.roles < REQUIRED_ACCESS_LEVEL
+        	&& !this.#pairing.sent
+        	&& (
+				this.#pairing.modes & Valence.PAIRING_MODE.knock_approve
+				|| this.#pairing.modes & Valence.PAIRING_MODE.push_to_pair
+			)
+		){
+			this.#pairing.sent = this.#session?.sendPairReq({ role: REQUIRED_ACCESS_LEVEL }) ?? false;
+		}
 	}
 
 	async #setup_onPairGrant(grant: ValencePairGrant): Promise<void> {
@@ -270,7 +245,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		}
 
 		// Only save token if the permissions were granted
-		if (grant?.token && this.#session?.origin)
+		if (grant.token && this.#session?.origin)
 			Valence.setPairedToken(ValenceProvider.#getTokenKey(this.#hubId, this.#session.origin), grant.token);
 	}
 
@@ -280,7 +255,8 @@ export class ValenceProvider implements OssmProvider, Disposable {
 
 		switch (event.kind) {
 			case Valence.PAIRING_EVENT_KIND.window_opened:
-				this.#session?.sendPairReq({ role: REQUIRED_ACCESS_LEVEL });
+				if (!this.#pairing.sent)
+					this.#pairing.sent = this.#session?.sendPairReq({ role: REQUIRED_ACCESS_LEVEL }) ?? false;
 				break;
 			case Valence.PAIRING_EVENT_KIND.denied:
 			case Valence.PAIRING_EVENT_KIND.expired:
