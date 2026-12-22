@@ -66,6 +66,7 @@ export type ReactiveSetting = {
     [K in keyof SettingTypeMap]: {
         readonly friendlyName: string;
         readonly type: K;
+        disabled?: boolean
     } & SettingTypeMap[K];
 }[keyof SettingTypeMap];
 
@@ -81,7 +82,7 @@ export interface OssmProvider {
     readonly maxUpdateRateHz: number;
 
     /** Customizable options on the device */
-    readonly settings?: SvelteSet<ReactiveSetting>;
+    readonly settings?: SvelteSet<ReactiveSetting> | SvelteMap<unknown, ReactiveSetting>;
 
     /** Internal properties set as readonly so updates are forced to come through as 'playState' and not 'playState.*'
      * This allows providers to use getters to intercept the data without having to use $effect in the code behind
@@ -128,5 +129,17 @@ export class OssmProviderHelpers {
             depth: clampedTo,
             stroke: clamp(clampedTo - clampedFrom, 0, 100)
         };
+    }
+
+    static updateSetting(settings: SvelteMap<unknown, ReactiveSetting>, key: unknown, value: Partial<ReactiveSetting>): void {
+        const oldValue = settings.get(key);
+        if (oldValue === undefined)
+            throw new DOMException("Setting key not found", "NotFoundError");
+
+        // Check if there are any changes before setting (to avoid a UI repaint)
+        if (Object.entries(value).every(([property, newValue]) => Object.hasOwn(oldValue, property) && Object.is(Reflect.get(oldValue, property), newValue)))
+            return;
+
+        settings.set(key, { ...oldValue, ...value } as unknown as ReactiveSetting);
     }
 }

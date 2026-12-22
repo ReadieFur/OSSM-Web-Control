@@ -38,6 +38,12 @@
     });
     const minGap = 1;
     const updateRateInterval = $derived(1000 / self.ossmProvider.maxUpdateRateHz);
+    const settingItems = $derived(self.ossmProvider.settings
+        ? self.ossmProvider.settings instanceof Map
+            ? [...self.ossmProvider.settings.values()]
+            : [...self.ossmProvider.settings]
+        : []
+    );
 </script>
 
 <main class="fill-page">
@@ -107,7 +113,7 @@
                     </div>
                 {:else}
                     <div class="settings-panel" transition:svelteFade={{ duration: 200, switching: true }}>
-                        {#each self.ossmProvider.settings as setting (setting.friendlyName)}
+                        {#each settingItems as setting (setting.friendlyName)}
                             {@const inputId = `setting-${setting.friendlyName.toLowerCase().replace(/\s+/g, '-')}`}
                             <div>
                                 {#if setting.type === "label"}
@@ -123,6 +129,7 @@
                                     <NumericInput
                                         id={inputId}
                                         spin="split"
+                                        disabled={setting.disabled}
                                         value={setting.get()}
                                         min={setting.min}
                                         max={setting.max}
@@ -132,12 +139,14 @@
                                     <label for="{inputId}">{setting.friendlyName}</label>
                                     <CheckboxInput
                                         id={inputId}
+                                        disabled={setting.disabled}
                                         checked={setting.get()}
                                         onchange={e => setting.set(e.currentTarget.checked)}/>
                                 {:else if setting.type === "button"}
                                     <Button
                                         id={inputId}
                                         class={setting.spaceBetween ? 'space-between' : ''}
+                                        disabled={setting.disabled}
                                         onclick={setting.action}
                                         icon={setting.icon}
                                         iconPosition={setting.iconPosition}>

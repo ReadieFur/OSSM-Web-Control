@@ -45,19 +45,21 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	readonly maxUpdateRateHz = 20;
 	state: State = $state(State.Disconnected);
 	patterns: SvelteMap<number, Pattern> = new SvelteMap<number, Pattern>();
-	readonly settings: SvelteSet<ReactiveSetting> = new SvelteSet([
-		{
+	readonly settings: SvelteMap<string, ReactiveSetting> = new SvelteMap([
+		["home", {
 			friendlyName: "Home Rail",
+			disabled: true, // default true until state is known
 			type: "button",
 			icon: "linear_scale",
 			action: () => this.#homeRail().catch(console.error)
-		},
-		{
+		}],
+		["resume_motion", {
 			friendlyName: "Resume Motion",
+			disabled: true,
 			type: "button",
 			icon: "play_arrow",
 			action: () => this.#resumeMotion().catch(console.error)
-		}
+		}]
 	]);
 	#playState: PlayState = $state({
 		patternId: 0,
@@ -618,6 +620,20 @@ export class ValenceProvider implements OssmProvider, Disposable {
 
 	// #region Helpers
 	#updateConnectionState(): void {
+		OssmProviderHelpers.updateSetting(this.settings, "home", {
+			disabled: !this.#session?.isLive
+				|| this.#homing.inProgress
+				|| this.#homing.requestPending
+				|| this.#control.hasOtherOwner !== false
+		});
+		OssmProviderHelpers.updateSetting(this.settings, "resume_motion", {
+			disabled: !this.#session?.isLive
+				|| this.#safety?.paused !== true
+				|| this.#safety.estopLatched
+				|| this.#safety.homeRequired
+				|| this.#homing.inProgress
+		});
+
 		if (!this.#session?.isLive) return;
 
 		if (this.#safety?.estopLatched) {
