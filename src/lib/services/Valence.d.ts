@@ -138,6 +138,7 @@ export type ValenceCatalogField = {
     key: number;
     role?: string;
     options?: string[];
+    settingKey?: number;
 };
 
 export type ValenceCatalogEntry = {
@@ -145,6 +146,7 @@ export type ValenceCatalogEntry = {
     clsName: string;
     layout?: ValenceCatalogField[] | null;
     schema?: ValenceCatalogField[] | null;
+    settingChannel?: number;
 };
 
 export type ValenceSafety = {

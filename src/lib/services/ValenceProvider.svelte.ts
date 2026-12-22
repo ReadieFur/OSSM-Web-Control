@@ -1,10 +1,11 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
-import { State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
+import { SensationType, State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
 import { type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
 import * as Valence from "$lib/valence/clients/js/index.js";
 import { Valence_createSessionWithTokenProvider, type ValenceCatalogEntry, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSafety, type ValenceSession, type ValenceWelcome } from "./Valence.d"
 import * as ValenceRegistryVocab from "$lib/valence/clients/js/generated/registry_vocab.js"
 import { isDevMode } from "$lib/utils/Helpers.svelte";
+import { KnownPatterns } from "$lib/utils/KnownPatterns";
 
 const REQUIRED_ACCESS_LEVEL: (typeof Valence.ACCESS)[keyof typeof Valence.ACCESS] = Valence.ACCESS.control;
 
@@ -78,6 +79,11 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		action: undefined,
 		requestPending: false
 	}
+	#pattern: {
+		stateField?: string;
+		writeChannel?: number;
+		writeKey?: number;
+	} = {};
 
 	constructor(host: string) {
 		this.#host = host;
@@ -145,6 +151,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		registerSetupCallback("close", () => reject(new DOMException("Valence connection closed", "NetworkError")));
 		this.#session.on("safety", this.#onSafety.bind(this));
 		this.#session.on("catalog", this.#onCatalog.bind(this));
+		this.#session.on("state", this.#onState.bind(this));
 		this.#session.on("close", this.#onClose.bind(this));
 
 		// Begin the session lifecycle & await for ready
@@ -314,14 +321,54 @@ export class ValenceProvider implements OssmProvider, Disposable {
 				if (value < 0) continue;
 
 				this.#homing.action = { channelId: entry.id, key: field.key, value };
-				return;
+				break;
 			}
+
+			if (this.#homing.action) break;
 		}
+
+		// #region Patterns
+		this.patterns.clear();
+		this.#pattern = {};
+
+		const patternState = entries.find(entry => entry.id === Valence.CH.PATTERN_STATE);
+		const selectField = patternState?.layout?.find(field => field.role === "pattern.select" || field.name === "pattern");
+		if (!selectField?.options) return;
+
+		this.#pattern = {
+			stateField: selectField.name,
+			writeChannel: patternState?.settingChannel,
+			writeKey: selectField.settingKey
+		};
+
+		for (const [id, name] of selectField.options.entries()) {
+			const known = [...KnownPatterns.values()].find(pattern => pattern.name.trim().toLowerCase() === name.trim().toLowerCase());
+			this.patterns.set(id, known
+				? { ...known, name }
+				: {
+					name,
+					description: "Classic Valence pattern",
+					sensationType: SensationType.Normal
+				}
+			);
+		}
+		// #endregion
+	}
+
+	#onState(channelId: number, sample: Record<string, unknown>): void {
+		if (channelId !== Valence.CH.PATTERN_STATE || !this.#pattern.stateField) return;
+
+		const patternId = sample[this.#pattern.stateField];
+		if (typeof patternId !== "number" || !Number.isInteger(patternId) || !this.patterns.has(patternId))
+			return;
+
+		this.#playState = { ...this.#playState, patternId };
 	}
 
 	#onClose(): void {
 		this.#safety = null;
 		this.#homing.action = undefined;
+		this.#pattern = {};
 	}
 	// #endregion
 
@@ -353,7 +400,35 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 
 	async #updateFromUi(newPlayState: PlayState): Promise<void> {
-		throw new Error("Method not implemented.");
+		if (newPlayState.patternId === this.#playState.patternId) return;
+
+		if (!this.#session?.isLive) {
+			console.error("Cannot change Valence pattern without a live session.");
+			return;
+		}
+		if (!this.patterns.has(newPlayState.patternId)) {
+			console.error(`Valence does not advertise pattern ${newPlayState.patternId}.`);
+			return;
+		}
+		if (this.#pattern.writeChannel === undefined || this.#pattern.writeKey === undefined) {
+			console.error("Valence catalog does not expose a writable pattern selection.");
+			return;
+		}
+		if (!this.#session.canUse(this.#pattern.writeChannel, this.#pattern.writeKey, newPlayState.patternId)) {
+			console.error("Session cannot select this Valence pattern.");
+			return;
+		}
+
+		try {
+			await this.#session.sendIntent(
+				this.#pattern.writeChannel,
+				{ [this.#pattern.writeKey]: newPlayState.patternId },
+				{ timeoutMs: 3000 }
+			);
+			this.#playState = { ...this.#playState, patternId: newPlayState.patternId };
+		} catch (error) {
+			console.warn("Failed to change Valence pattern:", error);
+		}
 	}
 
 	emergencyStop(): Promise<void> {
