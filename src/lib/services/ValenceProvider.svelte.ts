@@ -1,5 +1,5 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
-import { SensationType, State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
+import { OssmProviderHelpers, SensationType, State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
 import { type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
 import * as Valence from "$lib/valence/clients/js/index.js";
 import { Valence_createSessionWithTokenProvider, type ValenceCatalogEntry, type ValenceControlOwnerSlot, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSafety, type ValenceSession, type ValenceWelcome } from "./Valence.d"
@@ -8,6 +8,11 @@ import { isDevMode } from "$lib/utils/Helpers.svelte";
 import { KnownPatterns } from "$lib/utils/KnownPatterns";
 
 const REQUIRED_ACCESS_LEVEL: (typeof Valence.ACCESS)[keyof typeof Valence.ACCESS] = Valence.ACCESS.control;
+
+type MotionEntry = {
+	field: string;
+	key: number;
+};
 
 export class ValenceProvider implements OssmProvider, Disposable {
     static async initializeViaWebSocket(
@@ -83,14 +88,12 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	};
 	#motion: {
 		controlChannel?: number;
-		patternStateField?: string;
-		patternWriteKey?: number;
-		runningStateField?: string;
-		speedStateField?: string;
-		depthStateField?: string;
-		strokeStateField?: string;
-		sensationStateField?: string;
-		sensationWriteKey?: number;
+		patternState?: MotionEntry;
+		runningState?: MotionEntry;
+		speedState?: MotionEntry;
+		depthState?: MotionEntry;
+		strokeState?: MotionEntry;
+		sensationState?: MotionEntry;
 	} = {};
 	#control: {
 		sessionId?: number;
@@ -363,19 +366,23 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		
 		const patternEntry = entries.find(entry => entry.id === Valence.CH.PATTERN_STATE);
 		const patternField = patternEntry?.layout?.find(field => field.role === "pattern.select" || field.name === "pattern");
-		const findControlField = (tag: string) => patternEntry?.layout?.find(field => field.role === `pattern.${tag}` || field.name === tag);
-		const sensationField = findControlField("sensation");
+		const findControlEntry = (tag: string): MotionEntry | undefined => {
+			const field = patternEntry?.layout?.find(field => field.role === `pattern.${tag}` || field.name === tag);
+			return field?.name && field.settingKey !== undefined
+				? { field: field.name, key: field.settingKey }
+				: undefined;
+		};
 
 		this.#motion = {
 			controlChannel: patternEntry?.settingChannel,
-			patternStateField: patternField?.name,
-			patternWriteKey: patternField?.settingKey,
-			runningStateField: findControlField("running")?.name,
-			speedStateField: findControlField("speed")?.name,
-			depthStateField: findControlField("depth")?.name,
-			strokeStateField: findControlField("stroke")?.name,
-			sensationStateField: sensationField?.name,
-			sensationWriteKey: sensationField?.settingKey
+			patternState: patternField?.name && patternField.settingKey !== undefined
+				? { field: patternField.name, key: patternField.settingKey }
+				: undefined,
+			runningState: findControlEntry("running"),
+			speedState: findControlEntry("speed"),
+			depthState: findControlEntry("depth"),
+			strokeState: findControlEntry("stroke"),
+			sensationState: findControlEntry("sensation")
 		};
 
 		for (const [id, name] of (patternField?.options ?? []).entries()) {
@@ -396,12 +403,12 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	#onState(channelId: number, sample: Record<string, unknown>): void {
 		// #region Motion
 		if (channelId === Valence.CH.PATTERN_STATE) {
-			const getField = (field?: string) => field ? sample[field] : undefined;
-			const patternId = getField(this.#motion.patternStateField);
-			const speed = getField(this.#motion.runningStateField) ? getField(this.#motion.speedStateField) : 0;
-			const depth = getField(this.#motion.depthStateField);
-			const stroke = getField(this.#motion.strokeStateField);
-			const sensation = getField(this.#motion.sensationStateField);
+			const getField = (entry?: MotionEntry) => entry ? (entry.field ? sample[entry.field] : undefined) : undefined;
+			const patternId = getField(this.#motion.patternState);
+			const speed = getField(this.#motion.runningState) ? getField(this.#motion.speedState) : 0;
+			const depth = getField(this.#motion.depthState);
+			const stroke = getField(this.#motion.strokeState);
+			const sensation = getField(this.#motion.sensationState);
 
 			const insertIf = <K extends keyof PlayState>(key: K, value: unknown /*PlayState[K]*/, condition: boolean): { [P in K]?: PlayState[P] } => {
 				return condition
@@ -480,6 +487,84 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 
 	async #updateFromUi(newPlayState: PlayState): Promise<void> {
+		const diff = OssmProviderHelpers.getPlayStateChanges(this.#playState, newPlayState);
+
+		const oldRange = OssmProviderHelpers.depthAndStrokeToRange(this.#playState.depth, this.#playState.stroke);
+		const newRange = OssmProviderHelpers.depthAndStrokeToRange(newPlayState.depth, newPlayState.stroke);
+		const rangeDiff: Partial<{ from: number, to: number }> = {};
+		for (const key of Object.keys(oldRange) as (keyof typeof oldRange)[])
+			if (oldRange[key] !== newRange[key]) rangeDiff[key] = newRange[key];
+
+		if (Object.keys(diff).length === 0 && Object.keys(rangeDiff).length === 0) return;
+		if (!this.#session?.isLive || this.#motion.controlChannel === undefined) {
+			console.error("Cannot update Valence motion controls without a live session and control channel.");
+			return;
+		}
+
+		const shouldWritePattern = diff.patternId !== undefined;
+		const shouldWriteSpeed = diff.speed !== undefined;
+		const shouldWriteRange = rangeDiff.from !== undefined || rangeDiff.to !== undefined;
+		const shouldWriteSensation = diff.sensation !== undefined;
+
+		if (
+			(shouldWritePattern && !this.#motion.patternState)
+			|| (shouldWriteSpeed && (!this.#motion.speedState || !this.#motion.runningState))
+			|| (shouldWriteRange && (!this.#motion.depthState || !this.#motion.strokeState))
+			|| (shouldWriteSensation && !this.#motion.sensationState)
+		) {
+			console.error("Valence catalog does not expose the requested motion controls.");
+			return;
+		}
+
+		const oldState = { ...this.#playState };
+		const session = this.#session;
+		const controlChannel = this.#motion.controlChannel;
+		this.#playState = newPlayState;
+
+		const applyPattern = async () => {
+			if (diff.patternId !== undefined && this.#motion.patternState)
+				await session.sendIntent(controlChannel, { [this.#motion.patternState.key]: diff.patternId }, { timeoutMs: 500 });
+		};
+		const applySpeed = async () => {
+			if (diff.speed === undefined || !this.#motion.speedState || !this.#motion.runningState) return;
+
+			if (diff.speed === 0) {
+				// Stop pattern (release control) when speed is 0
+				await session.sendIntent(controlChannel, { [this.#motion.speedState.key]: 0 }, { timeoutMs: 500 });
+				await session.sendIntent(controlChannel, { [this.#motion.runningState.key]: false }, { timeoutMs: 500 });
+				return;
+			}
+
+			await session.sendIntent(controlChannel, { [this.#motion.runningState.key]: true }, { timeoutMs: 500 });
+			await session.sendIntent(controlChannel, { [this.#motion.speedState.key]: diff.speed }, { timeoutMs: 500 });
+		};
+		const applyRange = async () => {
+			if (shouldWriteRange && this.#motion.depthState && this.#motion.strokeState)
+				await session.sendIntent(controlChannel, {
+					[this.#motion.depthState.key]: newPlayState.depth,
+					[this.#motion.strokeState.key]: newPlayState.stroke
+				}, { timeoutMs: 500 });
+		};
+		const applySensation = async () => {
+			if (diff.sensation !== undefined && this.#motion.sensationState)
+				await session.sendIntent(controlChannel, { [this.#motion.sensationState.key]: diff.sensation }, { timeoutMs: 500 });
+		};
+
+		const isDecreasingSpeed = newPlayState.speed < oldState.speed;
+
+		try {
+			await applyPattern();
+			if (isDecreasingSpeed) {
+				await applySpeed();
+				await applyRange();
+			} else {
+				await applyRange();
+				await applySpeed();
+			}
+			await applySensation();
+		} catch (error) {
+			console.warn("Failed to update device controls from UI:", error);
+		}
 	}
 
 	emergencyStop(): Promise<void> {
