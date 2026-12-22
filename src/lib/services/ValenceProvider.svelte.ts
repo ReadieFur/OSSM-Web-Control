@@ -582,6 +582,8 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			this.state = State.EmergencyStop;
 		} else if (this.#homing.inProgress) {
 			this.state = State.Calibrating;
+		} else if (this.#safety?.homeRequired) {
+			this.state = State.EmergencyStop;
 		} else {
 			this.state = this.#control.hasOtherOwner !== false
 				? State.Connected
