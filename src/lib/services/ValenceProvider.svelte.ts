@@ -564,6 +564,8 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			await applySensation();
 		} catch (error) {
 			console.warn("Failed to update device controls from UI:", error);
+			// Re-subscribing to PATTERN_STATE causes the device to send the state again, we use this to re-sync device state on a failed update
+			if (session.isLive) session.subscribe([[Valence.CH.PATTERN_STATE, 20, Valence.PRIORITY.elevated]]);
 		}
 	}
 
