@@ -70,7 +70,7 @@ export class MainControlView implements Disposable {
 
     // Pattern
     onRemotePatternChange(): void {
-        $effect(() => { this.selectedPattern = this.selectedPattern = this.ossmProvider.playState.patternId; })
+        $effect(() => { this.selectedPattern = this.ossmProvider.playState.patternId; })
     }
 
     onUiPatternChange(id: number): void {
