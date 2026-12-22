@@ -51,7 +51,13 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			type: "button",
 			icon: "linear_scale",
 			action: () => this.#homeRail().catch(console.error)
-		}
+		},
+		// {
+		// 	friendlyName: "Resume Motion",
+		// 	type: "button",
+		// 	icon: "play_arrow",
+		// 	action: () => this.#resumeMotion().catch(console.error)
+		// }
 	]);
 	#playState: PlayState = $state({
 		patternId: 0,
@@ -467,8 +473,6 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			throw new DOMException("Device does not expose a home action", "NotSupportedError");
 		if (!this.#safety)
 			throw new DOMException("Valence safety state is unavailable", "InvalidStateError");
-		if (this.#safety.estopLatched)
-			throw new DOMException("Release the emergency stop before homing", "InvalidStateError");
 		if (!this.#session.canUse(this.#homing.action.channelId, this.#homing.action.key, this.#homing.action.value))
 			throw new DOMException("Session cannot home this device", "InvalidAccessError");
 		if (this.#homing.requestPending)
@@ -476,6 +480,12 @@ export class ValenceProvider implements OssmProvider, Disposable {
 
 		this.#homing.requestPending = true;
 		try {
+			if (this.#safety.estopLatched)
+				await this.#session.sendSafetyIntent(Valence.SAFETY_OP.release, { timeoutMs: 3000 });
+
+			if (!this.#session?.isLive || !this.#homing.action)
+				throw new DOMException("Valence session closed before homing", "InvalidStateError");
+
 			await this.#session.sendIntent(
 				this.#homing.action.channelId,
 				{ [this.#homing.action.key]: this.#homing.action.value },
@@ -487,6 +497,37 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 
 	async #updateFromUi(newPlayState: PlayState): Promise<void> {
+		// #region Stop motion (owned->speed0 & unowned->pause)
+		if (newPlayState.speed === 0) {
+			if (!this.#session?.isLive) {
+				console.error("Cannot stop Valence without a live session.");
+				return;
+			}
+
+			const ownsClassic = this.#control.sessionId !== undefined && this.#session.state.controlOwner?.some(owner =>
+				owner.kind === ValenceRegistryVocab.SOURCE_KIND.classic
+				&& owner.owner === this.#control.sessionId
+			);
+			const hasOwner = this.#session.state.controlOwner?.some(owner => owner.owner !== 0);
+
+			try {
+				// If we own the control then just set speed to 0
+				if (ownsClassic && this.#motion.controlChannel !== undefined && this.#motion.speedState && this.#motion.runningState) {
+					await this.#session.sendIntent(this.#motion.controlChannel, { [this.#motion.speedState.key]: 0 }, { timeoutMs: 500 });
+					if (!this.#session?.isLive) throw new Error("Valence session closed while stopping.");
+					await this.#session.sendIntent(this.#motion.controlChannel, { [this.#motion.runningState.key]: false }, { timeoutMs: 500 });
+				} else if (hasOwner !== false) {
+					// If we don't own the control then send a pause intent (must be resumed from a fat client for now)
+					await this.#session.sendSafetyIntent(Valence.SAFETY_OP.pause);
+				}
+			} catch (error) {
+				console.error("Failed to stop Valence motion:", error);
+				if (this.#session?.isLive) this.#session.subscribe([[Valence.CH.PATTERN_STATE, 20, Valence.PRIORITY.elevated]]);
+				return;
+			}
+		}
+		// #endregion
+
 		const diff = OssmProviderHelpers.getPlayStateChanges(this.#playState, newPlayState);
 
 		const oldRange = OssmProviderHelpers.depthAndStrokeToRange(this.#playState.depth, this.#playState.stroke);
@@ -569,8 +610,9 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		}
 	}
 
-	emergencyStop(): Promise<void> {
-		throw new Error("Method not implemented.");
+	async emergencyStop(): Promise<void> {
+		if (!this.#session) throw new DOMException("Valence session is unavailable", "InvalidStateError");
+		await this.#session.assertEstop();
 	}
 	// #endregion
 
@@ -585,10 +627,23 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		} else if (this.#safety?.homeRequired) {
 			this.state = State.EmergencyStop;
 		} else {
-			this.state = this.#control.hasOtherOwner !== false
+			this.state = this.#safety?.paused || this.#control.hasOtherOwner !== false
 				? State.Connected
 				: State.Ready;
 		}
+	}
+
+	async #resumeMotion(): Promise<void> {
+		if (!this.#session?.isLive)
+			throw new DOMException("Valence session is not live", "InvalidStateError");
+		if (!this.#safety)
+			throw new DOMException("Valence safety state is unavailable", "InvalidStateError");
+		if (this.#safety.estopLatched || this.#safety.homeRequired || this.#homing.inProgress)
+			throw new DOMException("Release ESTOP and complete homing before resuming", "InvalidStateError");
+		if (!this.#safety.paused) return;
+
+		// TODO: Currently broken, doesn't resume for some reason, but never fails, hmmm...
+		await this.#session.sendSafetyIntent(Valence.SAFETY_OP.resume, { timeoutMs: 3000 });
 	}
 
 	static #getTokenKey(hubId: string | null, origin: { host: string; port?: number }) {

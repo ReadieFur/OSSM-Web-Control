@@ -66,7 +66,7 @@ export type ValenceSession = {
 	schemaFor(channelId: number): ReturnType<typeof import("$lib/valance/clients/js/catalog.js").schemaByKey>;
 	optionAccessFor(channelId: number, key: number, value: number): ReturnType<typeof import("$lib/valance/clients/js/catalog.js").optionAccessFor>;
 	canUse(channelId: number, key: number, value: number): boolean;
-	readonly state: Readonly<Record<string, unknown>>;
+	readonly state: Readonly<Record<string, unknown> & { controlOwner: ValenceControlOwnerSlot[] | null }>;
 	readonly phase: string;
 	readonly isLive: boolean;
 	readonly catalog: { id: number; schema?: { name: string; key: number }[] }[] | null;
