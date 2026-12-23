@@ -176,6 +176,10 @@ footer {
         // Place footer under the main content when not in fill-page mode
         top: calc(100% - (#{$page-bounds-offset} / 2));
         margin-top: 1rem;
+
+        @media #{$small-media-query} {
+            top: calc(100% - 1rem);
+        }
     }
 
     &.fill-page + footer {
