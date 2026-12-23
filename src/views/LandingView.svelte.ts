@@ -13,13 +13,17 @@ interface NavigatorUAData {
     };
 }
 
+const MANAGED_CONTEXT_KEY = "managed_context";
+type ManagedContext = {
+    doHttpUpgrade?: boolean;
+};
+
 export interface LandingViewProps extends ViewManagerProps {
     readonly viewManager: ViewManager;
 }
 
 const DEFAULT_CONNECTION_TIMEOUT = 30_000;
 const IPV4_OR_HOSTNAME_REGEX = /^(?:\d{1,3}(?:\.\d{1,3}){3}|(?:(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$/i;
-
 
 export class LandingView {
     isPwaInstalling = $state<boolean>(false);
@@ -83,10 +87,12 @@ export class LandingView {
         const url = new SvelteURL(window.location.href);
 
         const navigateManagedContext = () => {
-            if (!window.managedContext) return;
+            const managedContext = JSON.parse(sessionStorage.getItem(MANAGED_CONTEXT_KEY) ?? "null");
+            if (!managedContext) return;
+            sessionStorage.removeItem(MANAGED_CONTEXT_KEY);
 
             if (this.infoDialog) url.searchParams.set("info", JSON.stringify(this.infoDialog));
-            if (window.managedContext.doHttpUpgrade) url.protocol = "https:";
+            if (managedContext.doHttpUpgrade) url.protocol = "https:";
 
             window.location.replace(url.toString()); // no-return
         };
@@ -110,9 +116,9 @@ export class LandingView {
             catch (e) { console.error(e); return; }
 
             this.pageContextIsManaged = true;
-            window.managedContext = {
+            sessionStorage.setItem(MANAGED_CONTEXT_KEY, JSON.stringify({
                 doHttpUpgrade: url.searchParams.has("https")
-            };
+            }));
 
             url.searchParams.delete("valence");
             url.searchParams.delete("https");
