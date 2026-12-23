@@ -481,7 +481,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 				&& typeof event.body.hub_ms === "number"
 			) {
 				const message = `[${(event.body.hub_ms / 1000).toFixed(2)}s]`
-					+ ` [Hub ${event.body.tag}]` 
+					+ ` [${event.body.tag}]` 
 					+ ` ${event.body.message}`;
 
 				if (event.body.level >= ValenceRegistryVocab.LOG_LEVEL.error) console.error(message);
