@@ -166,7 +166,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			try {
 				await (setupCallback as (...a: [...Parameters<ValenceEvents[K]>, InitializeInfoCallback | undefined]) => unknown)(...args, infoCb);
 
-				if (this.#pairing.roles >= REQUIRED_ACCESS_LEVEL)
+				if (this.#pairing.roles >= REQUIRED_ACCESS_LEVEL && this.#session?.isLive)
                     resolve();
 			} catch (error) {
 				try { this.#session?.close(); } catch { /* Ignore */ }
@@ -179,6 +179,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		registerSetupCallback("welcome", this.#setup_onWelcome.bind(this));
 		registerSetupCallback("pairGrant", this.#setup_onPairGrant.bind(this));
 		registerSetupCallback("event", this.#setup_onEvent.bind(this));
+		registerSetupCallback("live", () => {}); // Used to check for when the session is ready
 		// If the connection closes before we have setup then consider it a failure
 		registerSetupCallback("close", () => reject(new DOMException("Valence connection closed", "NetworkError")));
 		this.#session.on("safety", this.#onSafety.bind(this));
@@ -475,6 +476,9 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		this.#homing.inProgress = false;
 		this.#motion = {};
 		this.#control = {};
+
+		this.#updateConnectionState();
+		if (this.state !== State.Disconnected) this.state = State.Reconnecting;
 	}
 	// #endregion
 
