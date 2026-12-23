@@ -10,9 +10,13 @@ It is **accessible at [ossm-web.forestpuppy.pet](https://ossm-web.forestpuppy.pe
 > [!IMPORTANT]
 > **Firmware Requirement:**  
 > Please ensure your OSSM is running one of the following:
-> - OSSM Official **v1.0.50 or newer**.  
+> - OSSM Official **v1.0.50 or newer**  
 >   _You can update your device using the official [OSSM Web Flasher](https://docs.researchanddesire.com/ossm/tools/web-flasher)_
 > - OSSM Lite ([New-Protocols](https://github.com/fray-d/OSSM-Lite/tree/New-Protocols) branch)
+>
+> - OpenValence **v0.1.86 pre or newer**  
+>   Requires first-time setup to be completed in the Phosphor client  
+>   _You can update you device on the [OpenValence Web Flasher](https://openvalence.org/flash/)_  
 
 > [Overview](#ossm-web-control) • [Previews](#preview) • [Features](#compatibility--features) • [Contributing](#contributing) • [Developer Quickstart](#developer-quickstart)  
 
@@ -44,7 +48,7 @@ It is **accessible at [ossm-web.forestpuppy.pet](https://ossm-web.forestpuppy.pe
 ## Compatibility & Features  
 A quick overview on what this application supports and what is to come!  
 
-> **Legend:** ✅ Working | ⚠️ Issue | ⬜ Planned
+> **Legend:** ✅ Working | ⚠️ Issue | ⬜ Planned | 🛑 Cancelled
 
 <!-- Using custom HTML here since GitHub's default markup styling isn't quite adequate for what I wanted to do here -->
 <ul style="list-style-type: none; padding-left: 0;">
@@ -59,8 +63,8 @@ A quick overview on what this application supports and what is to come!
         <ul style="list-style-type: none; padding-left: 1.5em;">
             <li>✅ <b><a href="https://docs.researchanddesire.com/ossm/tools/web-flasher" target="_self">OSSM Official</a> by R&D:</b> This is the original shipped firmware</li>
             <li>✅ <b><a href="https://github.com/fray-d/OSSM-Lite/tree/New-Protocols" target="_self">OSSM Lite</a> by Fray-d <small><i>(New-Protocols branch)</i></small>:</b> Lower latency & live motor configuration</li>
+            <li>✅ <b><a href="https://openvalence.org/" target="_self">OpenValence</a> by AtlanticTM:</b> Highly advanced firmware but requires a hardware mod</li>
             <li>⬜ <b><a href="https://github.com/ossm-rs/ossm" target="_self">OSSM RS</a>:</b> Rust implementation of the OSSM firmware</li>
-            <li>⬜ <b><a href="https://openvalence.org/" target="_self">OpenValence</a>:</b> Highly advanced firmware but requires a hardware mod</li>
         </ul>
     </li>
     <li style="margin-top: 0.5em;"><b>Control Features:</b>
@@ -81,10 +85,11 @@ A quick overview on what this application supports and what is to come!
         <ul style="list-style-type: none; padding-left: 1.5em;">
             <li>✅ <b>Offline mode:</b> Installable as an app (PWA) on supported devices</li>
             <li>⬜ Remote session sharing</li>
-            <li>⬜ External app syncing <i>(e.g., VRChat integration)</i></li>
+            <li>🛑 External app syncing <i>(e.g., VRChat integration)</i><sup id="ref-1"><a href="#ref-1"> [1]</a></sup></li>
         </ul>
     </li>
 </ul>
+<p id="ref-1"><sub><sup>1</sup> Cancelled due to adding support for OpenValence, use Valence + Phosphor client instead.</sub></p>
 
 ## Contributing
 
