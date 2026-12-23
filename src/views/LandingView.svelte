@@ -21,6 +21,7 @@
         <h1>OSSM Web Control</h1>
 
         {#if self.isSecureContext}
+            <!-- #region BLE providers -->
             {#if self.isBleSupported}
                 <Button
                     class="space-between"
@@ -54,7 +55,9 @@
                     {/if}
                 </InfoContainer>
             {/if}
+            <!-- #endregion -->
 
+            <!-- #region Valence -->
             <Button
                 class="space-between"
                 iconPosition="left"
@@ -81,6 +84,30 @@
                         onclick={self.connectValenceDevice.bind(self)}/>
                 </div>
             {/if}
+            <!-- #endregion -->
+
+            <!-- #region BLE options -->
+            {#if self.discoveredBleProviders !== undefined}
+                {#each self.discoveredBleProviders.providers as provider (provider.friendlyName)}
+                    <Button
+                        class="space-between"
+                        iconPosition="left"
+                        icon="terminal_2"
+                        disabled={!self.isConnecting}
+                        onclick={() => {self.discoveredBleProviders?.solver.resolve(provider)}}>
+                        {provider.friendlyName}
+                    </Button>
+                {/each}
+                <Button
+                    class="space-between"
+                    iconPosition="left"
+                    icon="close"
+                    disabled={!self.isConnecting}
+                    onclick={() => {self.discoveredBleProviders?.solver.reject(new DOMException("User cancelled the operation", "NotFoundError"))}}>
+                    Cancel
+                </Button>
+            {/if}
+            <!-- #endregion -->
         {:else}
             <InfoContainer
                 state="error"
@@ -89,36 +116,7 @@
             />
         {/if}
 
-        {#if self.infoDialog}
-            <InfoContainer
-                state={self.infoDialog.state}
-                title={self.infoDialog.title}
-                message={self.infoDialog.message}>
-                <small><i style="white-space: pre-wrap;">{self.infoDialog.extra}</i></small>
-            </InfoContainer>
-        {/if}
-
-        {#if self.discoveredBleProviders !== undefined}
-            {#each self.discoveredBleProviders.providers as provider (provider.friendlyName)}
-                <Button
-                    class="space-between"
-                    iconPosition="left"
-                    icon="terminal_2"
-                    disabled={!self.isConnecting}
-                    onclick={() => {self.discoveredBleProviders?.solver.resolve(provider)}}>
-                    {provider.friendlyName}
-                </Button>
-            {/each}
-            <Button
-                class="space-between"
-                iconPosition="left"
-                icon="close"
-                disabled={!self.isConnecting}
-                onclick={() => {self.discoveredBleProviders?.solver.reject(new DOMException("User cancelled the operation", "NotFoundError"))}}>
-                Cancel
-            </Button>
-        {/if}
-
+        <!-- #region Extras section -->
         {#if showExtrasSection}
         <hr transition:svelteFade>
         {/if}
@@ -141,5 +139,19 @@
                 <span class="material-symbol" data-icon="usb"></span>Flash Firmware
             </Button>
         {/if}
+        <!-- #endregion -->
+
+        <!-- #region Info dialog section -->
+        {#if self.infoDialog}
+            <hr>
+
+            <InfoContainer
+                state={self.infoDialog.state}
+                title={self.infoDialog.title}
+                message={self.infoDialog.message}>
+                <small><i style="white-space: pre-wrap;">{self.infoDialog.extra}</i></small>
+            </InfoContainer>
+        {/if}
+        <!-- #endregion -->
     </section>
 </main>
