@@ -13,7 +13,7 @@ export default defineConfig({
     css: {
         preprocessorOptions: {
             scss: {
-                additionalData: `@use "$lib/styles/_variables.scss" as *;`
+                additionalData: `@use "$lib/styles/variables.scss" as *;`
             }
         }
     },
