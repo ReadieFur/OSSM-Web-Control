@@ -92,7 +92,7 @@ export const Valence_createSessionWithTokenProvider = Valence.createSession as u
 	}
 ) => ValenceSession;
 
-type ValenceWelcome = {
+export type ValenceWelcome = {
 	sessionId: number;
 	bootId?: unknown;
 	cfgGen?: number;
@@ -106,15 +106,15 @@ type ValenceWelcome = {
 	endpoint?: unknown;
 };
 
-type ValencePairGrant = { token: Uint8Array; role: number; trust: number };
+export type ValencePairGrant = { token: Uint8Array; role: number; trust: number };
 
-type ValenceError = { kind: string; code?: number; codeName?: string; detail?: string; [key: string]: unknown };
+export type ValenceError = { kind: string; code?: number; codeName?: string; detail?: string; [key: string]: unknown };
 
-type ValenceClose = { code: number | undefined; reason: string | undefined; willReconnect: boolean };
+export type ValenceClose = { code: number | undefined; reason: string | undefined; willReconnect: boolean };
 
-type ValenceAdmission = Record<string, unknown>;
+export type ValenceAdmission = Record<string, unknown>;
 
-type ValenceEvent = {
+export type ValenceEvent = {
 	channel: number;
 	channelName: string | null;
 	kind: number;
@@ -123,7 +123,19 @@ type ValenceEvent = {
 	body: Record<string, unknown> | null;
 };
 
-type ValenceNack = {
+export type ValenceSessionEvent = {
+	kind: "goodbye";
+	channel: number;
+	code: number | null | undefined;
+	codeName: string;
+	retryAfterMs: number | null | undefined;
+} | {
+	kind: "estop";
+	cause: number;
+	origin: number;
+};
+
+export type ValenceNack = {
 	code: number;
 	name: string;
 	channel: number;
@@ -162,4 +174,3 @@ export type ValenceControlOwnerSlot = {
     clientKind: string;
     clientName: string;
 };
-

@@ -2,7 +2,7 @@ import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { OssmProviderHelpers, SensationType, State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
 import { type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
 import * as Valence from "$lib/valence/clients/js/index.js";
-import { Valence_createSessionWithTokenProvider, type ValenceCatalogEntry, type ValenceControlOwnerSlot, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSafety, type ValenceSession, type ValenceWelcome } from "./Valence.d"
+import { Valence_createSessionWithTokenProvider, type ValenceCatalogEntry, type ValenceControlOwnerSlot, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSafety, type ValenceSession, type ValenceSessionEvent, type ValenceWelcome } from "./Valence.d"
 import * as ValenceRegistryVocab from "$lib/valence/clients/js/generated/registry_vocab.js"
 import { isDevMode } from "$lib/utils/Helpers.svelte";
 import { KnownPatterns } from "$lib/utils/KnownPatterns";
@@ -142,12 +142,12 @@ export class ValenceProvider implements OssmProvider, Disposable {
 				[Valence.CH.MOTION, 20, Valence.PRIORITY.elevated],
 				[Valence.CH.SAFETY, 0, Valence.PRIORITY.critical],
 				[Valence.CH.CONTROL_OWNER, 0, Valence.PRIORITY.critical],
-				[ValenceRegistryVocab.CORE_CHANNEL.pairing_events, 0, Valence.PRIORITY.critical]
+				[ValenceRegistryVocab.CORE_CHANNEL.pairing_events, 0, Valence.PRIORITY.critical],
+				[ValenceRegistryVocab.CORE_CHANNEL.log, 0, Valence.PRIORITY.background],
+				[ValenceRegistryVocab.CORE_CHANNEL.session_events, 0, Valence.PRIORITY.background]
 			],
 			token: this.getToken.bind(this),
-			log: (level: string, area: string, message: unknown) => {
-				if (isDevMode) console[level === "error" ? "error" : "log"]("Valence", area, message);
-			}
+			log: (level: string, ...args: unknown[]) => console.log("[Valence]", level, ...args)
 		});
 
 		// Create a promise to be resolved once authenticated
@@ -187,6 +187,8 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		this.#session.on("catalog", this.#onCatalog.bind(this));
 		this.#session.on("state", this.#onState.bind(this));
 		this.#session.on("control-owner", this.#onControlOwner.bind(this));
+		this.#session.on("event", this.#onEvent.bind(this));
+		this.#session.on("sessionEvent", this.#onSessionEvent.bind(this));
 		this.#session.on("close", this.#onClose.bind(this));
 
 		// Begin the session lifecycle & await for ready
@@ -468,6 +470,32 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		);
 
 		this.#updateConnectionState();
+	}
+
+	#onEvent(event: ValenceEvent): void {
+		if (event.channel === ValenceRegistryVocab.CORE_CHANNEL.log) {
+			if (event.body
+				&& typeof event.body.level === "number"
+				&& typeof event.body.tag === "string"
+				&& typeof event.body.message === "string"
+				&& typeof event.body.hub_ms === "number"
+			) {
+				const message = ` [${(event.body.hub_ms / 1000).toFixed(2)}s]`
+					+ ` [Hub ${event.body.tag}]` 
+					+ ` ${event.body.message}`;
+
+				if (event.body.level >= ValenceRegistryVocab.LOG_LEVEL.error) console.error(message);
+				else if (event.body.level === ValenceRegistryVocab.LOG_LEVEL.warn) console.warn(message);
+				else console.log(message);
+			} else {
+				console.warn("Invalid Valence log event", event);
+			}
+		}
+	}
+
+	#onSessionEvent(event: ValenceSessionEvent): void {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity
+		console.log(`[${new Date().toLocaleTimeString()}] [Valence]`, event);
 	}
 
 	#onClose(): void {
