@@ -25,6 +25,9 @@ declare global {
 
 	interface Window {
 		pwaInstallContext?: BeforeInstallPromptEvent | undefined | null;
+		managedContext?: {
+			doHttpUpgrade?: boolean;
+		};
 	}
 }
 

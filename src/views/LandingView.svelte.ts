@@ -5,6 +5,7 @@ import { CancellationTokenSource, isClientBleCapable } from "ossm-ble-web";
 import { BleInitializer, type BleProvidersResult } from "$lib/services/BleInitializer";
 import type { ResolveReject } from "$lib/utils/Helpers.svelte";
 import { ValenceProvider } from "$lib/services/ValenceProvider.svelte";
+import { SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
 
 interface NavigatorUAData {
     userAgentData?: {
@@ -33,6 +34,7 @@ export class LandingView {
         extra?: string;
     } | null = $state(null);
     isConnecting = $state(false);
+    pageContextIsManaged = $state(false);
 
     get viewManager() { return this.getProps().viewManager; }
 
@@ -43,6 +45,7 @@ export class LandingView {
     constructor(private getProps: () => LandingViewProps) {
         onMount(this.#checkCompatibility.bind(this));
         onMount(this.#capturePwaPromptEvent.bind(this));
+        onMount(this.#handlePageContext.bind(this));
     }
 
     // #region Compatibility Checks
@@ -60,7 +63,6 @@ export class LandingView {
         this.isSecureContext = window.isSecureContext;
 
         if (!isClientBleCapable()) {
-            console.error("Browser does not support required Bluetooth features");
             this.isBleSupported = false;
 
             const nav = navigator as Navigator & NavigatorUAData;
@@ -76,6 +78,54 @@ export class LandingView {
         }
     }
     // #endregion
+
+    async #handlePageContext(): Promise<void> {
+        const url = new SvelteURL(window.location.href);
+
+        const navigateManagedContext = () => {
+            if (!window.managedContext) return;
+
+            if (this.infoDialog) url.searchParams.set("info", JSON.stringify(this.infoDialog));
+            if (window.managedContext.doHttpUpgrade) url.protocol = "https:";
+
+            window.location.replace(url.toString()); // no-return
+        };
+        navigateManagedContext();
+
+        if (url.searchParams.has("info")) {
+            const infoParam = url.searchParams.get("info")!;
+            url.searchParams.delete("info");
+            window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+
+            try {
+                const infoObj = JSON.parse(infoParam);
+                if (typeof infoObj === "object" && "state" in infoObj) this.infoDialog = { ...infoObj };
+            } catch (error) {
+                console.error(error);
+            }
+        }
+
+        if (url.searchParams.has("valence")) {
+            try { this.valenceAddress = url.searchParams.get("valence")!; }
+            catch (e) { console.error(e); return; }
+
+            this.pageContextIsManaged = true;
+            window.managedContext = {
+                doHttpUpgrade: url.searchParams.has("https")
+            };
+
+            url.searchParams.delete("valence");
+            url.searchParams.delete("https");
+            window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+
+            this.showValencePreflightMenu = true;
+
+            try { await this.connectValenceDevice(); } catch { /* Ignore */ }
+
+            if (this.viewManager.view !== MainControlView)
+                navigateManagedContext();
+        }
+    }
 
     // #region PWA
     #capturePwaPromptEvent(): () => void {
@@ -229,7 +279,18 @@ export class LandingView {
             return;
         }
 
+        try { localStorage?.setItem("valence.last-host", host); } catch { /* Ignore */ }
         this.isConnecting = true;
+
+        // If the site was loaded via HTTPS then we must redirect to HTTP since the Valence websocket only works on WS and not WSS
+        const windowUrl = new SvelteURL(window.location.href);
+        if (windowUrl.protocol === "https:") {
+            windowUrl.searchParams.set("valence", host);
+            windowUrl.searchParams.set("https", String());
+            windowUrl.protocol = "http:";
+            window.location.replace(windowUrl.toString()); // no-return
+            return;
+        }
 
         // Extra time added for the possible 120s manual authentication window timeout.
         const cts = CancellationTokenSource.createWithTimeout(DEFAULT_CONNECTION_TIMEOUT + 150_000, "Pairing timed out");
@@ -256,9 +317,7 @@ export class LandingView {
                 };
             });
 
-            try { localStorage?.setItem("valence.last-host", host); } catch { /* Ignore */ }
             this.showValencePreflightMenu = false;
-
             this.viewManager.setViewAndProps(MainControlView, { viewManager: this.viewManager, ossmProvider: providerInstance });
         } catch (error) {
             if (cts.isCancellationRequested && cts.token.reason === "Connection cancelled by user") return;

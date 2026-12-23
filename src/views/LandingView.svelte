@@ -34,8 +34,7 @@
                 <InfoContainer
                     state="error"
                     title="BLE Unsupported"
-                    message="Your browser does not support the required Bluetooth features"
-                >
+                    message="Your browser does not support the required Bluetooth features">
                     {#if self.platform === "Windows" || self.platform === "Linux" || self.platform === "Macintosh" || self.platform === "Android"}
                         <p><small>Please use a compatible browser such as Chrome</small></p>
                     {:else if self.platform === "iOS"}
@@ -55,39 +54,42 @@
                     {/if}
                 </InfoContainer>
             {/if}
-
-            <Button
-                class="space-between"
-                iconPosition="left"
-                icon="lan"
-                disabled={disableConnectionSelectors}
-                onclick={() => self.showValencePreflightMenu = true}>
-                Connect to Valence
-            </Button>
-            {#if self.showValencePreflightMenu}
-                <div class="valence-preflight-menu">
-                    <Button
-                        icon="close"
-                        aria-label="Cancel"
-                        onclick={self.cancelValenceConnection.bind(self)}/>
-                    <TextInput
-                        bind:value={self.valenceAddress}
-                        disabled={self.isConnecting}
-                        placeholder="Valence IP/Hostname"
-                        aria-label="Valence IP/Hostname"/>
-                    <Button
-                        icon="login"
-                        aria-label="Connect"
-                        disabled={self.isConnecting || !self.valenceAddress.trim()}
-                        onclick={self.connectValenceDevice.bind(self)}/>
-                </div>
-            {/if}
+        {:else if self.pageContextIsManaged}
+            <!-- Ignore -->
         {:else}
             <InfoContainer
-                state="error"
-                title="Insecure Context"
-                message="This application requires a secure context (HTTPS)"
-            />
+                state="warning"
+                title="Bluetooth unavailable"
+                message="Bluetooth requires a secure context (HTTPS)">
+                <!-- <a href=></a> -->
+            </InfoContainer>
+        {/if}
+
+        <Button
+            class="space-between"
+            iconPosition="left"
+            icon="lan"
+            disabled={disableConnectionSelectors}
+            onclick={() => self.showValencePreflightMenu = true}>
+            Connect to Valence
+        </Button>
+        {#if self.showValencePreflightMenu}
+            <div class="valence-preflight-menu">
+                <Button
+                    icon="close"
+                    aria-label="Cancel"
+                    onclick={self.cancelValenceConnection.bind(self)}/>
+                <TextInput
+                    bind:value={self.valenceAddress}
+                    disabled={self.isConnecting}
+                    placeholder="Valence IP/Hostname"
+                    aria-label="Valence IP/Hostname"/>
+                <Button
+                    icon="login"
+                    aria-label="Connect"
+                    disabled={self.isConnecting || !self.valenceAddress.trim()}
+                    onclick={self.connectValenceDevice.bind(self)}/>
+            </div>
         {/if}
 
         {#if self.infoDialog}
