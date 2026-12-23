@@ -14,11 +14,17 @@ type MotionEntry = {
 	key: number;
 };
 
+type InitializeInfoCallback = (dialog?: {
+	title?: string;
+	message?: string;
+	extra?: string;
+}) => void;
+
 export class ValenceProvider implements OssmProvider, Disposable {
     static async initializeViaWebSocket(
 		host: string,
 		ct: ICancellationToken,
-		onStatus?: (message: string) => void
+		infoCb?: InitializeInfoCallback
 	): Promise<ValenceProvider> {
 		const normalizedHost = host
 			.trim()
@@ -31,7 +37,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
         const instance = new ValenceProvider(normalizedHost);
 		const ctCb = ct.register(() => instance.disconnect());
 		try {
-			await instance.begin(ct);
+			await instance.begin(infoCb, ct);
 			ct.throwIfCancellationRequested();
 			return instance;
 		} catch (error) {
@@ -116,7 +122,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		this.disconnect();
 	}
 
-	async begin(ct?: ICancellationToken): Promise<void> {
+	async begin(infoCb?: InitializeInfoCallback, ct?: ICancellationToken): Promise<void> {
 		if (this.#hasCalledBegin)
 			throw new DOMException("Begin can only be called once", "OperationError");
 		this.#hasCalledBegin = true;
@@ -150,12 +156,15 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		const promise = new Promise<void>((_resolve, _reject) => { resolve = _resolve; reject = _reject; });
 
 		const setupCallbacks: (() => void)[] = [];
+		type SetupCallback<K extends keyof ValenceEvents> = ValenceEvents[K] extends (...args: infer Args) => infer R
+			? (...args: [...Args, infoCb?: InitializeInfoCallback]) => R
+			: never;
 		const registerSetupCallback = <K extends keyof ValenceEvents>(
 			event: K,
-			setupCallback: ValenceEvents[K]
+			setupCallback: SetupCallback<K>
 		) => setupCallbacks.push(this.#session!.on(event, (async (...args: Parameters<ValenceEvents[K]>) => {
 			try {
-				await (setupCallback as (...a: Parameters<ValenceEvents[K]>) => unknown)(...args);
+				await (setupCallback as (...a: [...Parameters<ValenceEvents[K]>, InitializeInfoCallback | undefined]) => unknown)(...args, infoCb);
 
 				if (this.#pairing.roles >= REQUIRED_ACCESS_LEVEL)
                     resolve();
@@ -262,24 +271,25 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	}
 
 	// #region Setup callbacks
-	async #setup_onWelcome(info: ValenceWelcome): Promise<void> {
+	async #setup_onWelcome(info: ValenceWelcome, infoCb?: InitializeInfoCallback): Promise<void> {
 		this.#control.sessionId = info.sessionId;
 
 		this.#pairing.roles = info.roles ?? Valence.ACCESS.watch;
 		this.#pairing.modes = info.pairingModes ?? 0;
 
-		if (this.#pairing.roles < REQUIRED_ACCESS_LEVEL
-        	&& !this.#pairing.sent
-        	&& (
-				this.#pairing.modes & Valence.PAIRING_MODE.knock_approve
-				|| this.#pairing.modes & Valence.PAIRING_MODE.push_to_pair
-			)
-		){
-			this.#pairing.sent = this.#session?.sendPairReq({ role: REQUIRED_ACCESS_LEVEL }) ?? false;
+		if (this.#pairing.roles >= REQUIRED_ACCESS_LEVEL || this.#pairing.sent) return;
+
+		if (this.#pairing.modes & (Valence.PAIRING_MODE.knock_approve | Valence.PAIRING_MODE.push_to_pair)) {
+			this.#setup_sendPairReq(infoCb);
+		} else {
+			infoCb?.({
+				title: "Manual pairing required",
+				message: "Open pairing mode in Phosphor or hold the pair on the device for 5s"
+			});
 		}
 	}
 
-	async #setup_onPairGrant(grant: ValencePairGrant): Promise<void> {
+	async #setup_onPairGrant(grant: ValencePairGrant, infoCb?: InitializeInfoCallback): Promise<void> {
 		if (grant?.role != null)
 			this.#pairing.roles = grant.role;
 
@@ -292,16 +302,17 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		// Only save token if the permissions were granted
 		if (grant.token && this.#session?.origin)
 			Valence.setPairedToken(ValenceProvider.#getTokenKey(this.#hubId, this.#session.origin), grant.token);
+
+		infoCb?.(); // Clear info
 	}
 
-	async #setup_onEvent(event: ValenceEvent): Promise<void> {
+	async #setup_onEvent(event: ValenceEvent, infoCb?: InitializeInfoCallback): Promise<void> {
 		if (event.channel !== ValenceRegistryVocab.CORE_CHANNEL.pairing_events)
 			return;
 
 		switch (event.kind) {
 			case Valence.PAIRING_EVENT_KIND.window_opened:
-				if (!this.#pairing.sent)
-					this.#pairing.sent = this.#session?.sendPairReq({ role: REQUIRED_ACCESS_LEVEL }) ?? false;
+				this.#setup_sendPairReq(infoCb);
 				break;
 			case Valence.PAIRING_EVENT_KIND.denied:
 			case Valence.PAIRING_EVENT_KIND.expired:
@@ -675,6 +686,19 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			window.clearTimeout(timeout);
 			unmounts.forEach(unmount => unmount());
 		}
+	}
+
+	#setup_sendPairReq(infoCb?: InitializeInfoCallback): void {
+		if (this.#pairing.sent) return;
+		
+		if (!this.#session?.sendPairReq({ role: REQUIRED_ACCESS_LEVEL }))
+			throw new DOMException("Unable to send pairing request", "NetworkError");
+		this.#pairing.sent = true;
+
+		infoCb?.({
+			title: "Pairing request sent",
+			message: "Approve it in Phosphor or press Pair on the device."
+		});
 	}
 
 	static #getTokenKey(hubId: string | null, origin: { host: string; port?: number }) {

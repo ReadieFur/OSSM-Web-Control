@@ -236,16 +236,29 @@ export class LandingView {
         this.#valenceCts = cts;
 
         try {
-            this.infoDialog = {
+            const defaultConnectingMessage = () => this.infoDialog = {
                 state: "info",
                 message: "Connecting to valence..."
             };
+            defaultConnectingMessage();
 
             const providerInstance = await ValenceProvider.initializeViaWebSocket(host, cts.token, status => {
-            });
-            try { localStorage?.setItem("valence.last-host", host); } catch { /* Ignore */ }
+                if (!status || (!status.title && !status.message && !status.extra)) {
+                    defaultConnectingMessage();
+                    return;
+                }
 
+                this.infoDialog = {
+                    state: "info",
+                    title: status.title,
+                    message: status.message,
+                    extra: status.extra
+                };
+            });
+
+            try { localStorage?.setItem("valence.last-host", host); } catch { /* Ignore */ }
             this.showValencePreflightMenu = false;
+
             this.viewManager.setViewAndProps(MainControlView, { viewManager: this.viewManager, ossmProvider: providerInstance });
         } catch (error) {
             if (cts.isCancellationRequested && cts.token.reason === "Connection cancelled by user") return;
