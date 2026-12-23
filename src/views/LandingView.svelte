@@ -3,11 +3,15 @@
     import InfoContainer from "$component/InfoContainer.svelte";
     import { svelteFade } from "$lib/utils/Animation.svelte";
 	import Button from "$component/Button.svelte";
+	import TextInput from "$component/TextInput.svelte";
+    import "./LandingView.scss";
 
     let props: LandingViewProps = $props();
     const self = new LandingView(() => props);
 
     const noPulse = $derived(self.discoveredBleProviders !== undefined);
+    const disableConnectionSelectors = $derived(self.isConnecting || self.showValencePreflightMenu);
+    const showExtrasSection = $derived(self.showInstallButton);
 </script>
 
 <main>
@@ -22,14 +26,14 @@
                     class="space-between"
                     iconPosition="left"
                     icon="bluetooth_searching"
-                    disabled={self.isConnecting}
+                    disabled={disableConnectionSelectors}
                     onclick={self.connectBleDevice.bind(self)}>
                     Connect OSSM
                 </Button>
             {:else}
                 <InfoContainer
                     state="error"
-                    title="Unsupported Browser"
+                    title="BLE Unsupported"
                     message="Your browser does not support the required Bluetooth features"
                 >
                     {#if self.platform === "Windows" || self.platform === "Linux" || self.platform === "Macintosh" || self.platform === "Android"}
@@ -52,16 +56,32 @@
                 </InfoContainer>
             {/if}
 
-            {#if self.showInstallButton}
-                <button
-                    class="space-between"
-                    disabled={self.isPwaInstalling}
-                    onclick={self.installPWA.bind(self)}
-                    transition:svelteFade>
-                    <span class="material-symbol" data-icon="deployed_code_update"></span>Install PWA
-                </button>
+            <Button
+                class="space-between"
+                iconPosition="left"
+                icon="lan"
+                disabled={disableConnectionSelectors}
+                onclick={() => self.showValencePreflightMenu = true}>
+                Connect to Valence
+            </Button>
+            {#if self.showValencePreflightMenu}
+                <div class="valence-preflight-menu">
+                    <Button
+                        icon="close"
+                        aria-label="Cancel"
+                        onclick={self.cancelValenceConnection.bind(self)}/>
+                    <TextInput
+                        bind:value={self.valenceAddress}
+                        disabled={self.isConnecting}
+                        placeholder="Valence IP/Hostname"
+                        aria-label="Valence IP/Hostname"/>
+                    <Button
+                        icon="login"
+                        aria-label="Connect"
+                        disabled={self.isConnecting || !self.valenceAddress.trim()}
+                        onclick={self.connectValenceDevice.bind(self)}/>
+                </div>
             {/if}
-
         {:else}
             <InfoContainer
                 state="error"
@@ -99,11 +119,19 @@
                 Cancel
             </Button>
         {/if}
+
+        {#if showExtrasSection}
+        <hr transition:svelteFade>
+        {/if}
+        
+        {#if self.showInstallButton}
+            <button
+                class="space-between"
+                disabled={self.isPwaInstalling}
+                onclick={self.installPWA.bind(self)}
+                transition:svelteFade>
+                <span class="material-symbol" data-icon="deployed_code_update"></span>Install PWA
+            </button>
+        {/if}
     </section>
 </main>
-
-<style lang="scss">
-.landing-view {
-    user-select: none;
-}
-</style>

@@ -1,0 +1,21 @@
+.landing-view {
+    user-select: none;
+}
+
+.valence-preflight-menu {
+    display: flex;
+    border-radius: $radius-400;
+    overflow: hidden;
+
+    > input[type="text"] {
+        flex: 1;
+        min-width: 0;
+        border-radius: 0;
+        text-align: center;
+    }
+
+    > button {
+        padding: 0.2rem 0.5rem;
+        border-radius: 0;
+    }
+}

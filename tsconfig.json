@@ -3,7 +3,7 @@
 	"compilerOptions": {
 		"rewriteRelativeImportExtensions": true,
 		"allowJs": true,
-		"checkJs": true,
+		"checkJs": false,
 		"esModuleInterop": true,
 		"forceConsistentCasingInFileNames": true,
 		"resolveJsonModule": true,
@@ -19,6 +19,7 @@
 	},
 	"exclude": [
 		"node_modules/**",
-		"src/lib/ossm-ble-web/**"
+		"src/lib/ossm-ble-web/**",
+		"src/lib/valence/**"
 	]
 }

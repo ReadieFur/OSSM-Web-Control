@@ -290,7 +290,7 @@
             }
 
             // Right side
-            &[data-component="to"]:not(:disabled) {
+            &[data-component="to"] {
                 @include range-track {
                     background:
                         linear-gradient(
@@ -336,7 +336,7 @@
             }
 
             // Top side
-            &[data-component="to"]:not(:disabled) {
+            &[data-component="to"] {
                 @include range-track {
                     background:
                         linear-gradient(

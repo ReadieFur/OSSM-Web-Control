@@ -11,6 +11,7 @@ const CACHE_NAME = `ossm-web-control_cache_${version}`;
 const PRECACHE_ASSETS = [...build, ...files];
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
+const CACHE_DISABLED = globalThis.location?.search && new URLSearchParams(globalThis.location.search).has("no-cache");
 
 const INCLUDE_CACHE_LIVE_MATCHERS: RegExp[] = [
   /^https:\/\/fonts\.googleapis\.com\/.*/,
@@ -19,6 +20,11 @@ const INCLUDE_CACHE_LIVE_MATCHERS: RegExp[] = [
 
 // Pre-cache all build outputs and static assets on install
 sw.addEventListener("install", (event) => {
+    if (CACHE_DISABLED) {
+        event.waitUntil(sw.skipWaiting());
+        return;
+    }
+
     event.waitUntil(
         caches
         .open(CACHE_NAME)
@@ -29,6 +35,19 @@ sw.addEventListener("install", (event) => {
 
 // Purge obsolete caches from previous builds on activation
 sw.addEventListener("activate", (event) => {
+    if (CACHE_DISABLED) {
+        event.waitUntil(
+            caches.keys()
+            .then(async (keys) => {
+                for (const key of keys)
+                    await caches.delete(key);
+            })
+            .then(() => sw.registration.unregister())
+            .then(() => sw.clients.claim())
+        );
+        return;
+    }
+
     event.waitUntil(
         caches
         .keys()
@@ -46,6 +65,11 @@ sw.addEventListener("fetch", (event) => {
     if (event.request.method !== "GET") return;
 
     const url = new URL(event.request.url);
+
+    if (CACHE_DISABLED) {
+        event.respondWith(fetch(event.request));
+        return;
+    }
 
     event.respondWith(
         (async () => {

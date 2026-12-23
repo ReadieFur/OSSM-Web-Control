@@ -4,6 +4,7 @@ import MainControlView from "./MainControlView.svelte";
 import { CancellationTokenSource, isClientBleCapable } from "ossm-ble-web";
 import { BleInitializer, type BleProvidersResult } from "$lib/services/BleInitializer";
 import type { ResolveReject } from "$lib/utils/Helpers.svelte";
+import { ValenceProvider } from "$lib/services/ValenceProvider.svelte";
 
 interface NavigatorUAData {
     userAgentData?: {
@@ -15,7 +16,9 @@ export interface LandingViewProps extends ViewManagerProps {
     readonly viewManager: ViewManager;
 }
 
-const defaultConnectionTimeout = 30_000;
+const DEFAULT_CONNECTION_TIMEOUT = 30_000;
+const IPV4_OR_HOSTNAME_REGEX = /^(?:\d{1,3}(?:\.\d{1,3}){3}|(?:(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$/i;
+
 
 export class LandingView {
     isPwaInstalling = $state<boolean>(false);
@@ -23,6 +26,13 @@ export class LandingView {
     isBleSupported = $state<boolean | null>(null);
     isSecureContext = $state<boolean>(true);
     platform = $state<string | undefined>(undefined);
+    infoDialog: {
+        state: "info" | "error";
+        title?: string;
+        message?: string;
+        extra?: string;
+    } | null = $state(null);
+    isConnecting = $state(false);
 
     get viewManager() { return this.getProps().viewManager; }
 
@@ -97,15 +107,7 @@ export class LandingView {
     }
     // #endregion
 
-    // #region Connection
-    infoDialog: {
-        state: "info" | "error";
-        title?: string;
-        message?: string;
-        extra?: string;
-    } | null = $state(null);
-    isConnecting = $state(false);
-
+    // #region BLE
     discoveredBleProviders: {
         solver: ResolveReject<BleProvidersResult>;
         providers: BleProvidersResult[];
@@ -115,8 +117,8 @@ export class LandingView {
         if (this.isConnecting) return;
         this.isConnecting = true;
 
-        // 'using' keyword cat be used here :c so I will have to handle cleanup of it manually
-        let cts = CancellationTokenSource.createWithTimeout(defaultConnectionTimeout, "Connection timed out");
+        // 'using' keyword can't be used here :c so I will have to handle cleanup of it manually
+        let cts = CancellationTokenSource.createWithTimeout(DEFAULT_CONNECTION_TIMEOUT, "Connection timed out");
 
         try {
             this.infoDialog = {
@@ -168,7 +170,7 @@ export class LandingView {
             };
 
             // Reset timeout here
-            cts = CancellationTokenSource.createWithTimeout(defaultConnectionTimeout, "Connection timed out");
+            cts = CancellationTokenSource.createWithTimeout(DEFAULT_CONNECTION_TIMEOUT, "Connection timed out");
             const providerInstance = await provider.initialize(cts.token);
 
             // Provider has successfully initialized, switch view to the control screen
@@ -195,6 +197,81 @@ export class LandingView {
             this.isConnecting = false;
             if (this.infoDialog?.state !== "error")
                 this.infoDialog = null;
+        }
+    }
+    // #endregion
+
+    // #Valence
+    showValencePreflightMenu = $state(false);
+    valenceAddress = $state((function() {
+        try { return localStorage?.getItem("valence.last-host") ?? "" }
+        catch { return ""; }
+    })());
+    #valenceCts?: CancellationTokenSource;
+
+    cancelValenceConnection(): void {
+        if (this.#valenceCts) this.#valenceCts.cancel("Connection cancelled by user");
+        this.showValencePreflightMenu = false;
+        this.infoDialog = null;
+    }
+
+    async connectValenceDevice(): Promise<void> {
+        if (this.isConnecting) return;
+        this.infoDialog = null;
+
+        const host = this.valenceAddress.trim();
+        if (!host || !IPV4_OR_HOSTNAME_REGEX.test(host)) {
+            this.infoDialog = {
+                state: "error",
+                title: "Invalid address",
+                message: "Please enter a valid IP or hostname"
+            };
+            return;
+        }
+
+        this.isConnecting = true;
+
+        // Extra time added for the possible 120s manual authentication window timeout.
+        const cts = CancellationTokenSource.createWithTimeout(DEFAULT_CONNECTION_TIMEOUT + 150_000, "Pairing timed out");
+        this.#valenceCts = cts;
+
+        try {
+            const defaultConnectingMessage = () => this.infoDialog = {
+                state: "info",
+                message: "Connecting to valence..."
+            };
+            defaultConnectingMessage();
+
+            const providerInstance = await ValenceProvider.initializeViaWebSocket(host, cts.token, status => {
+                if (!status || (!status.title && !status.message && !status.extra)) {
+                    defaultConnectingMessage();
+                    return;
+                }
+
+                this.infoDialog = {
+                    state: "info",
+                    title: status.title,
+                    message: status.message,
+                    extra: status.extra
+                };
+            });
+
+            try { localStorage?.setItem("valence.last-host", host); } catch { /* Ignore */ }
+            this.showValencePreflightMenu = false;
+
+            this.viewManager.setViewAndProps(MainControlView, { viewManager: this.viewManager, ossmProvider: providerInstance });
+        } catch (error) {
+            if (cts.isCancellationRequested && cts.token.reason === "Connection cancelled by user") return;
+            console.error("[Valence] Connection failed:", error);
+            this.infoDialog = {
+                state: "error",
+                title: "Failed to connect to Valence",
+                extra: cts.token.reason ?? (error instanceof Error ? error.message : String(error))
+            };
+        } finally {
+            this.#valenceCts = undefined;
+            cts.dispose();
+            this.isConnecting = false;
         }
     }
     // #endregion
