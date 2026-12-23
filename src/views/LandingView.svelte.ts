@@ -19,7 +19,6 @@ export type LandingViewProps = ViewManagerProps
 const DEFAULT_CONNECTION_TIMEOUT = 30_000;
 const IPV4_OR_HOSTNAME_REGEX = /^(?:\d{1,3}(?:\.\d{1,3}){3}|(?:(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$/i;
 
-
 export class LandingView {
     isPwaInstalling = $state<boolean>(false);
     showInstallButton = $derived(this._pwaInstallContext !== null);
