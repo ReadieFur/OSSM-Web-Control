@@ -4,6 +4,7 @@
     import { svelteFade } from "$lib/utils/Animation.svelte";
 	import Button from "$component/Button.svelte";
 	import TextInput from "$component/TextInput.svelte";
+    import { page } from '$app/state';
     import "./LandingView.scss";
 
     let props: LandingViewProps = $props();
@@ -12,6 +13,11 @@
     const noPulse = $derived(self.discoveredBleProviders !== undefined);
     const disableConnectionSelectors = $derived(self.isConnecting || self.showValencePreflightMenu);
     const showExtrasSection = $derived(self.showInstallButton);
+    const httpsUrl = $derived.by(() => {
+        const url = new URL(page.url.href);
+        url.protocol = 'https:';
+        return url.toString();
+    });
 </script>
 
 <main>
@@ -61,7 +67,7 @@
                 state="warning"
                 title="Bluetooth unavailable"
                 message="Bluetooth requires a secure context (HTTPS)">
-                <!-- <a href=></a> -->
+                <small><i><a /*class="button"*/ rel="external" href={(() => { const u = new URL(page.url.href); u.protocol = 'https:'; return u.toString(); })()}>Reload as HTTPS</a></i></small>
             </InfoContainer>
         {/if}
 
@@ -97,7 +103,7 @@
                 state={self.infoDialog.state}
                 title={self.infoDialog.title}
                 message={self.infoDialog.message}>
-                <small><i style="white-space: pre-wrap;">{self.infoDialog.extra}</i></small>
+                <small><i style="white-space: pre-wrap; user-select: text;">{self.infoDialog.extra}</i></small>
             </InfoContainer>
         {/if}
 

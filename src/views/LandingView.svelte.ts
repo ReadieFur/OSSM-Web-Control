@@ -32,7 +32,7 @@ export class LandingView {
     isSecureContext = $state<boolean>(true);
     platform = $state<string | undefined>(undefined);
     infoDialog: {
-        state: "info" | "error";
+        state: "info" | "success" | "warning" | "error";
         title?: string;
         message?: string;
         extra?: string;
@@ -84,6 +84,7 @@ export class LandingView {
     // #endregion
 
     async #handlePageContext(): Promise<void> {
+        const capturedUrl = window.location.href;
         const url = new SvelteURL(window.location.href);
 
         const navigateManagedContext = () => {
@@ -94,7 +95,9 @@ export class LandingView {
             if (this.infoDialog) url.searchParams.set("info", JSON.stringify(this.infoDialog));
             if (managedContext.doHttpUpgrade) url.protocol = "https:";
 
-            window.location.replace(url.toString()); // no-return
+            const urlString = url.toString();
+            if (capturedUrl !== urlString)
+                window.location.replace(urlString); // no-return
         };
         navigateManagedContext();
 
@@ -115,6 +118,25 @@ export class LandingView {
             try { this.valenceAddress = url.searchParams.get("valence")!; }
             catch (e) { console.error(e); return; }
 
+            this.showValencePreflightMenu = true;
+
+            /* Browsers clients often tend to enforce HTTPS-First
+             * So on top of ws being inaccessible from a wss context even if it's a local IP address
+             * I now have to deal with the PITA that this is (fuck you modern browsers trying to protect normies 🖕, oddly Apple of all people doesn't do this though lol).
+             * So if we detect that we tried to redirect but wound up back on this HTTPS page
+             * then display a prompt to the user that they will have to enter the URL manually
+             * explicitly declaring http so that the correct page context is loaded.
+             */
+            if (url.protocol === "https:" && url.searchParams.has("https")) {
+                this.infoDialog = {
+                    state: "warning",
+                    title: "Manual redirect required",
+                    message: "Please copy the following url and paste it into your browser",
+                    extra: `http://${url.host}${url.pathname}?valence=${url.searchParams.get("valence")!}${url.hash}`
+                };
+                return;
+            }
+
             this.pageContextIsManaged = true;
             sessionStorage.setItem(MANAGED_CONTEXT_KEY, JSON.stringify({
                 doHttpUpgrade: url.searchParams.has("https")
@@ -123,8 +145,6 @@ export class LandingView {
             url.searchParams.delete("valence");
             url.searchParams.delete("https");
             window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-
-            this.showValencePreflightMenu = true;
 
             try { await this.connectValenceDevice(); } catch { /* Ignore */ }
 
