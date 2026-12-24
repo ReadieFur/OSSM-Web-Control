@@ -6,6 +6,7 @@
 	import TextInput from "$component/TextInput.svelte";
     import { page } from '$app/state';
     import "./LandingView.scss";
+	import { SvelteURL } from "svelte/reactivity";
 
     let props: LandingViewProps = $props();
     const self = new LandingView(() => props);
@@ -14,7 +15,7 @@
     const disableConnectionSelectors = $derived(self.isConnecting || self.showValencePreflightMenu);
     const showExtrasSection = $derived(self.showInstallButton || self.isFlasherSupported);
     const httpsUrl = $derived.by(() => {
-        const url = new URL(page.url.href);
+        const url = new SvelteURL(page.url.href);
         url.protocol = 'https:';
         return url.toString();
     });
@@ -26,8 +27,8 @@
         class:scale-pulse={self.isConnecting && !noPulse}>
         <h1>OSSM Web Control</h1>
 
+        <!-- #region BLE providers -->
         {#if self.isSecureContext}
-            <!-- #region BLE providers -->
             {#if self.isBleSupported}
                 <Button
                     class="space-between"
@@ -61,59 +62,8 @@
                     {/if}
                 </InfoContainer>
             {/if}
-            <!-- #endregion -->
-
-            <!-- #region Valence -->
-            <Button
-                class="space-between"
-                iconPosition="left"
-                icon="lan"
-                disabled={disableConnectionSelectors}
-                onclick={() => self.showValencePreflightMenu = true}>
-                Connect to Valence
-            </Button>
-            {#if self.showValencePreflightMenu}
-                <div class="valence-preflight-menu">
-                    <Button
-                        icon="close"
-                        aria-label="Cancel"
-                        onclick={self.cancelValenceConnection.bind(self)}/>
-                    <TextInput
-                        bind:value={self.valenceAddress}
-                        disabled={self.isConnecting}
-                        placeholder="Valence IP/Hostname"
-                        aria-label="Valence IP/Hostname"/>
-                    <Button
-                        icon="login"
-                        aria-label="Connect"
-                        disabled={self.isConnecting || !self.valenceAddress.trim()}
-                        onclick={self.connectValenceDevice.bind(self)}/>
-                </div>
-            {/if}
-            <!-- #endregion -->
-
-            <!-- #region BLE options -->
-            {#if self.discoveredBleProviders !== undefined}
-                {#each self.discoveredBleProviders.providers as provider (provider.friendlyName)}
-                    <Button
-                        class="space-between"
-                        iconPosition="left"
-                        icon="terminal_2"
-                        disabled={!self.isConnecting}
-                        onclick={() => {self.discoveredBleProviders?.solver.resolve(provider)}}>
-                        {provider.friendlyName}
-                    </Button>
-                {/each}
-                <Button
-                    class="space-between"
-                    iconPosition="left"
-                    icon="close"
-                    disabled={!self.isConnecting}
-                    onclick={() => {self.discoveredBleProviders?.solver.reject(new DOMException("User cancelled the operation", "NotFoundError"))}}>
-                    Cancel
-                </Button>
-            {/if}
-            <!-- #endregion -->
+        {:else if self.pageContextIsManaged}
+            <!-- Ignore -->
         {:else}
             <InfoContainer
                 state="warning"
@@ -122,7 +72,9 @@
                 <small><i><a /*class="button"*/ rel="external" href={(() => { const u = new URL(page.url.href); u.protocol = 'https:'; return u.toString(); })()}>Reload as HTTPS</a></i></small>
             </InfoContainer>
         {/if}
+        <!-- #endregion -->
 
+        <!-- #region Valence -->
         <Button
             class="space-between"
             iconPosition="left"
@@ -149,6 +101,30 @@
                     onclick={self.connectValenceDevice.bind(self)}/>
             </div>
         {/if}
+        <!-- #endregion -->
+
+        <!-- #region BLE options -->
+        {#if self.discoveredBleProviders !== undefined}
+            {#each self.discoveredBleProviders.providers as provider (provider.friendlyName)}
+                <Button
+                    class="space-between"
+                    iconPosition="left"
+                    icon="terminal_2"
+                    disabled={!self.isConnecting}
+                    onclick={() => {self.discoveredBleProviders?.solver.resolve(provider)}}>
+                    {provider.friendlyName}
+                </Button>
+            {/each}
+            <Button
+                class="space-between"
+                iconPosition="left"
+                icon="close"
+                disabled={!self.isConnecting}
+                onclick={() => {self.discoveredBleProviders?.solver.reject(new DOMException("User cancelled the operation", "NotFoundError"))}}>
+                Cancel
+            </Button>
+        {/if}
+        <!-- #endregion -->
 
         <!-- #region Extras section -->
         {#if showExtrasSection}
