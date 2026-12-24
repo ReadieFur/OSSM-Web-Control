@@ -270,6 +270,10 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			if (token) return token;
 
 			// If no token was stored then create a UI token (single-use but gets paired to the hubId later with setPairedToken)
+			/* A UI token is often sufficient enough for auth:control unless the machine hasn't been setup yet.
+			 * Using the UI token is better since it wont saturate the devices trust ledger list if multiple sessions are opened
+			 * This won't work though because browsers block the request due to CORS :/ (kept for future)
+			 */
 			return await Valence.mintUiToken(origin);
 			// #endregion
 		} catch (error) {
