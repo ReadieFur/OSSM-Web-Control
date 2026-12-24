@@ -2,13 +2,16 @@
 	"version": "0.2.0",
 	"configurations": [
 		{
-			"name": "Debug Script (TSX Node)",
-			"type": "node",
+			"type": "chrome",
 			"request": "launch",
-			"runtimeExecutable": "npx",
-			"runtimeArgs": ["tsx", "--tsconfig", "tsconfig.node.json"],
-			"program": "${file}",
-			"console": "integratedTerminal"
+			"name": "Debug Svelte App (Chrome)",
+			"url": "http://localhost:5173",
+			"webRoot": "${workspaceFolder}/src",
+			// "preLaunchTask": "npm: dev",
+			"sourceMapPathOverrides": {
+				"webpack:///./*": "${webRoot}/*",
+				"svelte:///*": "${workspaceFolder}/*"
+			}
 		},
 		{
 			"name": "Debug Build Firmware",
@@ -20,16 +23,13 @@
 			"console": "integratedTerminal"
 		},
 		{
-			"type": "chrome",
+			"name": "Debug Script (TSX Node)",
+			"type": "node",
 			"request": "launch",
-			"name": "Debug Svelte App (Chrome)",
-			"url": "http://localhost:5173",
-			"webRoot": "${workspaceFolder}/src",
-			// "preLaunchTask": "npm: dev",
-			"sourceMapPathOverrides": {
-				"webpack:///./*": "${webRoot}/*",
-				"svelte:///*": "${workspaceFolder}/*"
-			}
+			"runtimeExecutable": "npx",
+			"runtimeArgs": ["tsx", "--tsconfig", "tsconfig.node.json"],
+			"program": "${file}",
+			"console": "integratedTerminal"
 		}
 	]
 }
