@@ -4,7 +4,7 @@ import MainControlView from "./MainControlView.svelte";
 import { CancellationTokenSource, isClientBleCapable } from "ossm-ble-web";
 import { BleInitializer, type BleProvidersResult } from "$lib/services/BleInitializer";
 import type { ResolveReject } from "$lib/utils/Helpers.svelte";
-import { ValenceProvider } from "$lib/services/ValenceProvider.svelte";
+import { HTTP_CONTEXT_ERROR, ValenceProvider } from "$lib/services/ValenceProvider.svelte";
 import { SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
 
 interface NavigatorUAData {
@@ -308,16 +308,6 @@ export class LandingView {
         try { localStorage?.setItem("valence.last-host", host); } catch { /* Ignore */ }
         this.isConnecting = true;
 
-        // If the site was loaded via HTTPS then we must redirect to HTTP since the Valence websocket only works on WS and not WSS
-        const windowUrl = new SvelteURL(window.location.href);
-        if (windowUrl.protocol === "https:") {
-            windowUrl.searchParams.set("valence", host);
-            windowUrl.searchParams.set("https", String());
-            windowUrl.protocol = "http:";
-            window.location.replace(windowUrl.toString()); // no-return
-            return;
-        }
-
         // Extra time added for the possible 120s manual authentication window timeout.
         const cts = CancellationTokenSource.createWithTimeout(DEFAULT_CONNECTION_TIMEOUT + 150_000, "Pairing timed out");
         this.#valenceCts = cts;
@@ -347,6 +337,22 @@ export class LandingView {
             this.viewManager.setViewAndProps(MainControlView, { viewManager: this.viewManager, ossmProvider: providerInstance });
         } catch (error) {
             if (cts.isCancellationRequested && cts.token.reason === "Connection cancelled by user") return;
+
+            /* If the site was loaded via HTTPS & the WS attempt was denied
+             * then we must redirect to HTTP since the Valence websocket only works on WS
+             */
+            if (error instanceof DOMException
+                && error.name === "NetworkError"
+                && (error.message === HTTP_CONTEXT_ERROR)
+            ) {
+                const windowUrl = new SvelteURL(window.location.href);
+                windowUrl.searchParams.set("valence", host);
+                windowUrl.searchParams.set("https", String());
+                windowUrl.protocol = "http:";
+                window.location.replace(windowUrl.toString()); // no-return
+                return;
+            }
+
             console.error("[Valence] Connection failed:", error);
             this.infoDialog = {
                 state: "error",
