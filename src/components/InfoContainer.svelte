@@ -20,7 +20,7 @@
     {/if}
 
     {#if message}
-        <p style="white-space: pre-wrap;">{message}</p>
+        <p>{message}</p>
     {/if}
 
     {#if typeof extraContent === "string"}

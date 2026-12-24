@@ -4,7 +4,6 @@
     import { svelteFade } from "$lib/utils/Animation.svelte";
 	import Button from "$component/Button.svelte";
 	import TextInput from "$component/TextInput.svelte";
-    import { page } from '$app/state';
     import "./LandingView.scss";
 
     let props: LandingViewProps = $props();
@@ -13,11 +12,6 @@
     const noPulse = $derived(self.discoveredBleProviders !== undefined);
     const disableConnectionSelectors = $derived(self.isConnecting || self.showValencePreflightMenu);
     const showExtrasSection = $derived(self.showInstallButton || self.isFlasherSupported);
-    const httpsUrl = $derived.by(() => {
-        const url = new URL(page.url.href);
-        url.protocol = 'https:';
-        return url.toString();
-    });
 </script>
 
 <main>
@@ -116,38 +110,10 @@
             <!-- #endregion -->
         {:else}
             <InfoContainer
-                state="warning"
-                title="Bluetooth unavailable"
-                message="Bluetooth requires a secure context (HTTPS)">
-                <small><i><a /*class="button"*/ rel="external" href={(() => { const u = new URL(page.url.href); u.protocol = 'https:'; return u.toString(); })()}>Reload as HTTPS</a></i></small>
-            </InfoContainer>
-        {/if}
-
-        <Button
-            class="space-between"
-            iconPosition="left"
-            icon="lan"
-            disabled={disableConnectionSelectors}
-            onclick={() => self.showValencePreflightMenu = true}>
-            Connect to Valence
-        </Button>
-        {#if self.showValencePreflightMenu}
-            <div class="valence-preflight-menu">
-                <Button
-                    icon="close"
-                    aria-label="Cancel"
-                    onclick={self.cancelValenceConnection.bind(self)}/>
-                <TextInput
-                    bind:value={self.valenceAddress}
-                    disabled={self.isConnecting}
-                    placeholder="Valence IP/Hostname"
-                    aria-label="Valence IP/Hostname"/>
-                <Button
-                    icon="login"
-                    aria-label="Connect"
-                    disabled={self.isConnecting || !self.valenceAddress.trim()}
-                    onclick={self.connectValenceDevice.bind(self)}/>
-            </div>
+                state="error"
+                title="Insecure Context"
+                message="This application requires a secure context (HTTPS)"
+            />
         {/if}
 
         <!-- #region Extras section -->

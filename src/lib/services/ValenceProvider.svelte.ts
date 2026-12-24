@@ -1,13 +1,11 @@
-import { SvelteMap, SvelteSet, SvelteURL } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { OssmProviderHelpers, SensationType, State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
-import { CancellationTokenSource, type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
+import { type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
 import * as Valence from "$lib/valence/clients/js/index.js";
 import { Valence_createSessionWithTokenProvider, type ValenceCatalogEntry, type ValenceControlOwnerSlot, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSafety, type ValenceSession, type ValenceSessionEvent, type ValenceWelcome } from "./Valence.d"
 import * as ValenceRegistryVocab from "$lib/valence/clients/js/generated/registry_vocab.js"
+import { isDevMode } from "$lib/utils/Helpers.svelte";
 import { KnownPatterns } from "$lib/utils/KnownPatterns";
-
-export const LOCAL_NETWORK_ACCESS_ERROR = "Local network access is denied";
-export const HTTP_CONTEXT_ERROR = "Page must be loaded as http";
 
 const REQUIRED_ACCESS_LEVEL: (typeof Valence.ACCESS)[keyof typeof Valence.ACCESS] = Valence.ACCESS.control;
 
@@ -152,19 +150,6 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			log: (level: string, ...args: unknown[]) => console.log("[Valence]", level, ...args)
 		});
 
-		// Detect if the browser will support accessing plain ws from the current browser context
-		try {
-			if ((await navigator.permissions.query({ name: "local-network-access" as PermissionName })).state === "denied")
-				throw new DOMException(LOCAL_NETWORK_ACCESS_ERROR, "NetworkError");
-		} catch (error) {
-			if (error instanceof DOMException && error.name === "NetworkError" && error.message === LOCAL_NETWORK_ACCESS_ERROR)
-				throw error;
-
-			// If the browser doesn't support the above query then check if we are on https as the browser will deny the plain ws attempt
-			if (new SvelteURL(window.location.href).protocol === "https:")
-				throw new DOMException(HTTP_CONTEXT_ERROR, "NetworkError");
-		}
-
 		// Create a promise to be resolved once authenticated
 		let resolve: (value: void | PromiseLike<void>) => void;
 		let reject: (reason?: unknown) => void;
@@ -270,10 +255,6 @@ export class ValenceProvider implements OssmProvider, Disposable {
 			if (token) return token;
 
 			// If no token was stored then create a UI token (single-use but gets paired to the hubId later with setPairedToken)
-			/* A UI token is often sufficient enough for auth:control unless the machine hasn't been setup yet.
-			 * Using the UI token is better since it wont saturate the devices trust ledger list if multiple sessions are opened
-			 * This won't work though because browsers block the request due to CORS :/ (kept for future)
-			 */
 			return await Valence.mintUiToken(origin);
 			// #endregion
 		} catch (error) {

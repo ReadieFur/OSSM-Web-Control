@@ -4,10 +4,9 @@ import MainControlView from "./MainControlView.svelte";
 import { CancellationTokenSource, isClientBleCapable } from "ossm-ble-web";
 import { BleInitializer, type BleProvidersResult } from "$lib/services/BleInitializer";
 import type { ResolveReject } from "$lib/utils/Helpers.svelte";
-import { HTTP_CONTEXT_ERROR, ValenceProvider } from "$lib/services/ValenceProvider.svelte";
+import { ValenceProvider } from "$lib/services/ValenceProvider.svelte";
 import FirmwareFlasher from "./FirmwareFlasher.svelte";
 import { FirmwareFlasher as FirmwareFlasherStatic } from "./FirmwareFlasher.svelte.ts";
-import { SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
 
 interface NavigatorUAData {
     userAgentData?: {
@@ -15,12 +14,7 @@ interface NavigatorUAData {
     };
 }
 
-export type LandingViewProps = ViewManagerProps;
-
-const MANAGED_CONTEXT_KEY = "managed_context";
-type ManagedContext = {
-    doHttpUpgrade?: boolean;
-};
+export type LandingViewProps = ViewManagerProps
 
 const DEFAULT_CONNECTION_TIMEOUT = 30_000;
 const IPV4_OR_HOSTNAME_REGEX = /^(?:\d{1,3}(?:\.\d{1,3}){3}|(?:(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?=[a-z0-9-]*[a-z])[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)$/i;
@@ -33,13 +27,12 @@ export class LandingView {
     isSecureContext = $state<boolean>(true);
     platform = $state<string | undefined>(undefined);
     infoDialog: {
-        state: "info" | "success" | "warning" | "error";
+        state: "info" | "error";
         title?: string;
         message?: string;
         extra?: string;
     } | null = $state(null);
     isConnecting = $state(false);
-    pageContextIsManaged = $state(false);
 
     get viewManager() { return this.getProps().viewManager; }
 
@@ -50,7 +43,6 @@ export class LandingView {
     constructor(private getProps: () => LandingViewProps) {
         onMount(this.#checkCompatibility.bind(this));
         onMount(this.#capturePwaPromptEvent.bind(this));
-        onMount(this.#handlePageContext.bind(this));
     }
 
     // #region Compatibility Checks
@@ -68,6 +60,7 @@ export class LandingView {
         this.isSecureContext = window.isSecureContext;
 
         if (!isClientBleCapable()) {
+            console.error("Browser does not support required Bluetooth features");
             this.isBleSupported = false;
 
             const nav = navigator as Navigator & NavigatorUAData;
@@ -86,76 +79,6 @@ export class LandingView {
         if (!this.isFlasherSupported) console.log("[Serial] Not supported");
     }
     // #endregion
-
-    async #handlePageContext(): Promise<void> {
-        const capturedUrl = window.location.href;
-        const url = new SvelteURL(window.location.href);
-
-        const navigateManagedContext = () => {
-            const managedContext = JSON.parse(sessionStorage.getItem(MANAGED_CONTEXT_KEY) ?? "null");
-            if (!managedContext) return;
-            sessionStorage.removeItem(MANAGED_CONTEXT_KEY);
-
-            if (this.infoDialog) url.searchParams.set("info", JSON.stringify(this.infoDialog));
-            if (managedContext.doHttpUpgrade) url.protocol = "https:";
-
-            const urlString = url.toString();
-            if (capturedUrl !== urlString)
-                window.location.replace(urlString); // no-return
-        };
-        navigateManagedContext();
-
-        if (url.searchParams.has("info")) {
-            const infoParam = url.searchParams.get("info")!;
-            url.searchParams.delete("info");
-            window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-
-            try {
-                const infoObj = JSON.parse(infoParam);
-                if (typeof infoObj === "object" && "state" in infoObj) this.infoDialog = { ...infoObj };
-            } catch (error) {
-                console.error(error);
-            }
-        }
-
-        if (url.searchParams.has("valence")) {
-            try { this.valenceAddress = url.searchParams.get("valence")!; }
-            catch (e) { console.error(e); return; }
-
-            this.showValencePreflightMenu = true;
-
-            /* Browsers clients often tend to enforce HTTPS-First
-             * So on top of ws being inaccessible from a wss context even if it's a local IP address
-             * I now have to deal with the PITA that this is (fuck you modern browsers trying to protect normies 🖕, oddly Apple of all people doesn't do this though lol).
-             * So if we detect that we tried to redirect but wound up back on this HTTPS page
-             * then display a prompt to the user that they will have to enter the URL manually
-             * explicitly declaring http so that the correct page context is loaded.
-             */
-            if (url.protocol === "https:" && url.searchParams.has("https")) {
-                this.infoDialog = {
-                    state: "warning",
-                    title: "Manual redirect required",
-                    message: "Please copy the following url and paste it into your browser",
-                    extra: `http://${url.host}${url.pathname}?valence=${url.searchParams.get("valence")!}${url.hash}`
-                };
-                return;
-            }
-
-            this.pageContextIsManaged = true;
-            sessionStorage.setItem(MANAGED_CONTEXT_KEY, JSON.stringify({
-                doHttpUpgrade: url.searchParams.has("https")
-            }));
-
-            url.searchParams.delete("valence");
-            url.searchParams.delete("https");
-            window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-
-            try { await this.connectValenceDevice(); } catch { /* Ignore */ }
-
-            if (this.viewManager.view !== MainControlView)
-                navigateManagedContext();
-        }
-    }
 
     // #region PWA
     #capturePwaPromptEvent(): () => void {
@@ -300,7 +223,6 @@ export class LandingView {
             return;
         }
 
-        try { localStorage?.setItem("valence.last-host", host); } catch { /* Ignore */ }
         this.isConnecting = true;
 
         // Extra time added for the possible 120s manual authentication window timeout.
@@ -328,26 +250,12 @@ export class LandingView {
                 };
             });
 
+            try { localStorage?.setItem("valence.last-host", host); } catch { /* Ignore */ }
             this.showValencePreflightMenu = false;
+
             this.viewManager.setViewAndProps(MainControlView, { viewManager: this.viewManager, ossmProvider: providerInstance });
         } catch (error) {
             if (cts.isCancellationRequested && cts.token.reason === "Connection cancelled by user") return;
-
-            /* If the site was loaded via HTTPS & the WS attempt was denied
-             * then we must redirect to HTTP since the Valence websocket only works on WS
-             */
-            if (error instanceof DOMException
-                && error.name === "NetworkError"
-                && (error.message === HTTP_CONTEXT_ERROR)
-            ) {
-                const windowUrl = new SvelteURL(window.location.href);
-                windowUrl.searchParams.set("valence", host);
-                windowUrl.searchParams.set("https", String());
-                windowUrl.protocol = "http:";
-                window.location.replace(windowUrl.toString()); // no-return
-                return;
-            }
-
             console.error("[Valence] Connection failed:", error);
             this.infoDialog = {
                 state: "error",
