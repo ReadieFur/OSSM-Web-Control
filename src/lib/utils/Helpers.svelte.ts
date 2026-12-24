@@ -5,6 +5,7 @@ export const isDevMode = Boolean(
     import.meta.env?.DEV ||
     import.meta.env?.VITE_DEBUG_LOGGING ||
     globalThis.location?.hostname === "localhost" ||
+    globalThis.location?.hostname?.startsWith("dev.") ||
     (globalThis.location?.hostname && /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(globalThis.location.hostname)) ||
     (globalThis.location?.search && new SvelteURLSearchParams(globalThis.location.search).has("dev"))
 );
