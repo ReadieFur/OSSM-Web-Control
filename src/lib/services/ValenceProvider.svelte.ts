@@ -1,15 +1,19 @@
-import { SvelteMap, SvelteSet, SvelteURL } from "svelte/reactivity";
+/// <reference types="w3c-web-serial" />
+import { SvelteMap, SvelteURL } from "svelte/reactivity";
 import { OssmProviderHelpers, SensationType, State, type OssmProvider, type Pattern, type PlayState, type ReactiveSetting } from "./OssmProvider.svelte";
-import { CancellationTokenSource, type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
+import { type ICancellationToken } from "$lib/ossm-ble-web/dist/ossm-ble-web";
 import * as Valence from "$lib/valence/clients/js/index.js";
 import { Valence_createSessionWithTokenProvider, type ValenceCatalogEntry, type ValenceControlOwnerSlot, type ValenceEvent, type ValenceEvents, type ValenceNack, type ValencePairGrant, type ValenceSafety, type ValenceSession, type ValenceSessionEvent, type ValenceWelcome } from "./Valence.d"
 import * as ValenceRegistryVocab from "$lib/valence/clients/js/generated/registry_vocab.js"
+import { serialSocket } from "$lib/valence/clients/provision/link.js";
 import { KnownPatterns } from "$lib/utils/KnownPatterns";
 
 export const LOCAL_NETWORK_ACCESS_ERROR = "Local network access is denied";
 export const HTTP_CONTEXT_ERROR = "Page must be loaded as http";
 
 const REQUIRED_ACCESS_LEVEL: (typeof Valence.ACCESS)[keyof typeof Valence.ACCESS] = Valence.ACCESS.control;
+
+type ValenceTransportProvider = typeof WebSocket | ReturnType<typeof serialSocket>;
 
 type MotionEntry = {
 	field: string;
@@ -36,7 +40,30 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		if (!normalizedHost || /[\s/]/.test(normalizedHost))
 			throw new DOMException("Invalid device IP or hostname", "SyntaxError");
 
-        const instance = new ValenceProvider(normalizedHost);
+		return await ValenceProvider.#initialize(
+			new ValenceProvider(normalizedHost, WebSocket),
+			ct,
+			infoCb
+		);
+    }
+
+	static async initializeViaSerial(
+		port: SerialPort,
+		ct: ICancellationToken,
+		infoCb?: InitializeInfoCallback
+	): Promise<ValenceProvider> {
+		return await ValenceProvider.#initialize(
+			new ValenceProvider("serial", serialSocket(port)),
+			ct,
+			infoCb
+		);
+	}
+
+	static async #initialize(
+		instance: ValenceProvider,
+		ct: ICancellationToken,
+		infoCb?: InitializeInfoCallback
+	): Promise<ValenceProvider> {
 		const ctCb = ct.register(() => instance.disconnect());
 		try {
 			await instance.begin(infoCb, ct);
@@ -48,7 +75,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		} finally {
 			ctCb.unregister();
 		}
-    }
+	}
 
 	readonly maxUpdateRateHz = 20;
 	state: State = $state(State.Disconnected);
@@ -80,6 +107,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 	set playState(playState: PlayState) { this.#updateFromUi(playState); }
 
 	readonly #host: string;
+	readonly #transportProvider: ValenceTransportProvider;
     #hasCalledBegin = false;
 	#session?: ValenceSession;
 	#hubId: string | null = null;
@@ -116,8 +144,9 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		hasOtherOwner?: boolean;
 	} = {};
 
-	constructor(host: string) {
+	constructor(host: string, transportProvider: ValenceTransportProvider) {
 		this.#host = host;
+		this.#transportProvider = transportProvider;
 	}
 
 	[Symbol.dispose](): void {
@@ -148,21 +177,24 @@ export class ValenceProvider implements OssmProvider, Disposable {
 				[ValenceRegistryVocab.CORE_CHANNEL.log, 0, Valence.PRIORITY.background],
 				[ValenceRegistryVocab.CORE_CHANNEL.session_events, 0, Valence.PRIORITY.background]
 			],
-			token: this.getToken.bind(this),
+			token: this.#transportProvider === WebSocket ? this.getToken.bind(this) : async () => null,
+			WebSocketImpl: this.#transportProvider,
 			log: (level: string, ...args: unknown[]) => console.log("[Valence]", level, ...args)
 		});
 
-		// Detect if the browser will support accessing plain ws from the current browser context
-		try {
-			if ((await navigator.permissions.query({ name: "local-network-access" as PermissionName })).state === "denied")
-				throw new DOMException(LOCAL_NETWORK_ACCESS_ERROR, "NetworkError");
-		} catch (error) {
-			if (error instanceof DOMException && error.name === "NetworkError" && error.message === LOCAL_NETWORK_ACCESS_ERROR)
-				throw error;
-
-			// If the browser doesn't support the above query then check if we are on https as the browser will deny the plain ws attempt
-			if (new SvelteURL(window.location.href).protocol === "https:")
-				throw new DOMException(HTTP_CONTEXT_ERROR, "NetworkError");
+		if (this.#transportProvider === WebSocket) {
+			// Detect if the browser will support accessing plain ws from the current browser context
+			try {
+				if ((await navigator.permissions.query({ name: "local-network-access" as PermissionName })).state === "denied")
+					throw new DOMException(LOCAL_NETWORK_ACCESS_ERROR, "NetworkError");
+			} catch (error) {
+				if (error instanceof DOMException && error.name === "NetworkError" && error.message === LOCAL_NETWORK_ACCESS_ERROR)
+					throw error;
+	
+				// If the browser doesn't support the above query then check if we are on https as the browser will deny the plain ws attempt
+				if (new SvelteURL(window.location.href).protocol === "https:")
+					throw new DOMException(HTTP_CONTEXT_ERROR, "NetworkError");
+			}
 		}
 
 		// Create a promise to be resolved once authenticated
@@ -294,6 +326,12 @@ export class ValenceProvider implements OssmProvider, Disposable {
 
 	// #region Setup callbacks
 	async #setup_onWelcome(info: ValenceWelcome, infoCb?: InitializeInfoCallback): Promise<void> {
+		if (this.#transportProvider !== WebSocket) {
+			this.#hubId = info.identity?.hub_instance_id ?? null;
+			if ((info.roles ?? Valence.ACCESS.watch) < REQUIRED_ACCESS_LEVEL)
+				throw new DOMException("Serial session does not have required access", "InvalidAccessError");
+		}
+
 		this.#control.sessionId = info.sessionId;
 
 		this.#pairing.roles = info.roles ?? Valence.ACCESS.watch;

@@ -98,6 +98,17 @@
             </div>
         {/if}
 
+        {#if self.isSerialSupported}
+            <Button
+                class="space-between"
+                iconPosition="left"
+                icon="lan"
+                disabled={disableConnectionSelectors}
+                onclick={self.connectSerialDevice.bind(self)}>
+                Connect to Serial
+            </Button>
+        {/if}
+
         {#if self.infoDialog}
             <InfoContainer
                 state={self.infoDialog.state}
