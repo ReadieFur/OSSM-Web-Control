@@ -45,18 +45,20 @@ export class MainControlView implements Disposable {
 
     onRemoteStateChange(): void {
         $effect(() => {
-            switch (this.ossmProvider.state) {
+            const provider = this.ossmProvider;
+            const viewManager = this.viewManager;
+            let timeout: number | undefined;
+
+            switch (provider.state) {
                 case State.Error:
-                    // TODO: Display error message
-                    this.viewManager.setViewAndProps(LandingView);
-                    this.ossmProvider.disconnect().catch(MainControlView._disconnectErrorHandler);
-                    break;
                 case State.Disconnected:
                     // TODO: Display error message
                     if (!this.#disposed) {
-                        this.#disposed = true;
-                        this.viewManager.setViewAndProps(LandingView);
-                        this.ossmProvider.disconnect().catch(MainControlView._disconnectErrorHandler);
+                        timeout = window.setTimeout(() => {
+                            this.#disposed = true;
+                            viewManager.setViewAndProps(LandingView);
+                            provider.disconnect().catch(MainControlView._disconnectErrorHandler);
+                        }, 2_000);
                     }
                     break;
                 case State.EmergencyStop:
@@ -65,6 +67,10 @@ export class MainControlView implements Disposable {
                 default:
                     break;
             }
+
+            return () => {
+                if (timeout !== undefined) window.clearTimeout(timeout);
+            };
         });
     }
 

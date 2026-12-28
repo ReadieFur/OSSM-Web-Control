@@ -30,6 +30,7 @@ export class LandingView {
     showInstallButton = $derived(this._pwaInstallContext !== null);
     isBleSupported = $state<boolean | null>(null);
     isSecureContext = $state<boolean>(true);
+    isSerialSupported = $state<boolean | null>(null);
     platform = $state<string | undefined>(undefined);
     infoDialog: {
         state: "info" | "success" | "warning" | "error";
@@ -65,6 +66,7 @@ export class LandingView {
 
     async #checkCompatibility(): Promise<void> {
         this.isSecureContext = window.isSecureContext;
+        this.isSerialSupported = "serial" in navigator;
 
         if (!isClientBleCapable()) {
             this.isBleSupported = false;
@@ -146,7 +148,7 @@ export class LandingView {
             url.searchParams.delete("https");
             window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 
-            try { await this.connectValenceDevice(); } catch { /* Ignore */ }
+            try { await this.connectValenceDeviceWireless(); } catch { /* Ignore */ }
 
             if (this.viewManager.view !== MainControlView)
                 navigateManagedContext();
@@ -291,7 +293,7 @@ export class LandingView {
         this.infoDialog = null;
     }
 
-    async connectValenceDevice(): Promise<void> {
+    async connectValenceDeviceWireless(): Promise<void> {
         if (this.isConnecting) return;
         this.infoDialog = null;
 
@@ -352,6 +354,64 @@ export class LandingView {
                 window.location.replace(windowUrl.toString()); // no-return
                 return;
             }
+
+            console.error("[Valence] Connection failed:", error);
+            this.infoDialog = {
+                state: "error",
+                title: "Failed to connect to Valence",
+                extra: cts.token.reason ?? (error instanceof Error ? error.message : String(error))
+            };
+        } finally {
+            this.#valenceCts = undefined;
+            cts.dispose();
+            this.isConnecting = false;
+        }
+    }
+
+    async connectValenceDeviceSerial(): Promise<void> {
+        if (this.isConnecting) return;
+        this.infoDialog = null;
+        this.isConnecting = true;
+        const cts = CancellationTokenSource.createWithTimeout(DEFAULT_CONNECTION_TIMEOUT + 150_000, "Connection timed out");
+        this.#valenceCts = cts;
+
+        try {
+            this.infoDialog = {
+                state: "info",
+                message: "Connecting to USB device...",
+                extra: "Please make sure you have the CP210x driver installed"
+            };
+
+            const port = await navigator.serial.requestPort({
+                filters: [
+                    { usbVendorId: 0x10c4, usbProductId: 0xea60 }, // CP210x
+                    { usbVendorId: 0x303a, usbProductId: 0x1001 }  // Espressif USB Serial/JTAG
+                ]
+            });
+
+            const defaultConnectingMessage = () => this.infoDialog = {
+                state: "info",
+                message: "Connecting to valence..."
+            };
+            defaultConnectingMessage();
+
+            const providerInstance = await ValenceProvider.initializeViaSerial(port, cts.token, status => {
+                if (!status || (!status.title && !status.message && !status.extra)) {
+                    defaultConnectingMessage();
+                    return;
+                }
+
+                this.infoDialog = {
+                    state: "info",
+                    title: status.title,
+                    message: status.message,
+                    extra: status.extra
+                };
+            });
+
+            this.viewManager.setViewAndProps(MainControlView, { viewManager: this.viewManager, ossmProvider: providerInstance });
+        } catch (error) {
+            if (cts.isCancellationRequested && cts.token.reason === "Connection cancelled by user") return;
 
             console.error("[Valence] Connection failed:", error);
             this.infoDialog = {
