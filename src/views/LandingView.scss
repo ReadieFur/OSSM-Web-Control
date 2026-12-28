@@ -2,6 +2,16 @@
     user-select: none;
 }
 
+.valence-transport-menu {
+    display: flex;
+    gap: 0.5rem;
+
+    > button {
+        flex: 1;
+        min-width: 0;
+    }
+}
+
 .valence-preflight-menu {
     display: flex;
     border-radius: $radius-400;

@@ -6,15 +6,21 @@
 	import TextInput from "$component/TextInput.svelte";
     import { page } from '$app/state';
     import "./LandingView.scss";
+	import { SvelteURL } from "svelte/reactivity";
 
     let props: LandingViewProps = $props();
     const self = new LandingView(() => props);
 
     const noPulse = $derived(self.discoveredBleProviders !== undefined);
-    const disableConnectionSelectors = $derived(self.isConnecting || self.showValencePreflightMenu);
+    let showValenceTransportMenu = $state(false);
+    const disableConnectionSelectors = $derived(
+        self.isConnecting
+        || self.showValencePreflightMenu
+        || showValenceTransportMenu
+    );
     const showExtrasSection = $derived(self.showInstallButton);
     const httpsUrl = $derived.by(() => {
-        const url = new URL(page.url.href);
+        const url = new SvelteURL(page.url.href);
         url.protocol = 'https:';
         return url.toString();
     });
@@ -71,14 +77,47 @@
             </InfoContainer>
         {/if}
 
+        <!-- #region Valence -->
         <Button
             class="space-between"
             iconPosition="left"
             icon="lan"
-            disabled={disableConnectionSelectors}
-            onclick={() => self.showValencePreflightMenu = true}>
+            disabled={self.isConnecting || self.showValencePreflightMenu}
+            onclick={() => {
+                self.infoDialog = null;
+                if (self.isSerialSupported) showValenceTransportMenu = !showValenceTransportMenu;
+                else self.showValencePreflightMenu = true;
+            }}>
             Connect to Valence
         </Button>
+
+        {#if showValenceTransportMenu && !self.showValencePreflightMenu}
+            <div class="valence-transport-menu">
+                <Button
+                    class="space-between"
+                    iconPosition="left"
+                    icon="usb"
+                    disabled={self.isConnecting}
+                    onclick={() => {
+                        showValenceTransportMenu = false;
+                        self.connectValenceDeviceSerial();
+                    }}>
+                    Wired
+                </Button>
+                <Button
+                    class="space-between"
+                    iconPosition="left"
+                    icon="wifi"
+                    disabled={self.isConnecting}
+                    onclick={() => {
+                        showValenceTransportMenu = false;
+                        self.showValencePreflightMenu = true;
+                    }}>
+                    Wireless
+                </Button>
+            </div>
+        {/if}
+
         {#if self.showValencePreflightMenu}
             <div class="valence-preflight-menu">
                 <Button
@@ -94,20 +133,10 @@
                     icon="login"
                     aria-label="Connect"
                     disabled={self.isConnecting || !self.valenceAddress.trim()}
-                    onclick={self.connectValenceDevice.bind(self)}/>
+                    onclick={self.connectValenceDeviceWireless.bind(self)}/>
             </div>
         {/if}
-
-        {#if self.isSerialSupported}
-            <Button
-                class="space-between"
-                iconPosition="left"
-                icon="lan"
-                disabled={disableConnectionSelectors}
-                onclick={self.connectSerialDevice.bind(self)}>
-                Connect to Serial
-            </Button>
-        {/if}
+        <!-- #endregion -->
 
         {#if self.infoDialog}
             <InfoContainer

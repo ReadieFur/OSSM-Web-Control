@@ -53,7 +53,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		infoCb?: InitializeInfoCallback
 	): Promise<ValenceProvider> {
 		return await ValenceProvider.#initialize(
-			new ValenceProvider("serial", serialSocket(port)),
+			new ValenceProvider(`serial`, serialSocket(port)),
 			ct,
 			infoCb
 		);
@@ -163,7 +163,7 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		this.#session = Valence_createSessionWithTokenProvider({
 			host: this.#host,
 			port: 82,
-			autoReconnect: true,
+			autoReconnect: this.#transportProvider === WebSocket,
 			clientKind: "webui",
 			clientName: "OSSM Web Control",
 			instanceId: Valence.getInstanceId(),
@@ -563,7 +563,8 @@ export class ValenceProvider implements OssmProvider, Disposable {
 		this.#control = {};
 
 		this.#updateConnectionState();
-		if (this.state !== State.Disconnected) this.state = State.Reconnecting;
+		if (this.state !== State.Disconnected)
+			this.state = this.#transportProvider === WebSocket ? State.Reconnecting : State.Disconnected;
 	}
 	// #endregion
 
