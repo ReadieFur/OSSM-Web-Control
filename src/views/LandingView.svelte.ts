@@ -411,7 +411,13 @@ export class LandingView {
 
             this.viewManager.setViewAndProps(MainControlView, { viewManager: this.viewManager, ossmProvider: providerInstance });
         } catch (error) {
-            if (cts.isCancellationRequested && cts.token.reason === "Connection cancelled by user") return;
+            if (
+                (error instanceof Error && error.name === "NotFoundError" && error.message?.endsWith("No port selected by the user."))
+                || (cts.isCancellationRequested && cts.token.reason === "Connection cancelled by user")
+            ) {
+                this.infoDialog = null;
+                return;
+            }
 
             console.error("[Valence] Connection failed:", error);
             this.infoDialog = {
