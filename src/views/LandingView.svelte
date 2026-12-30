@@ -52,11 +52,19 @@
                     {:else if self.platform === "iOS"}
                         <p>
                             <small>
-                                iOS devices must use the Bluefy browser
+                                iOS devices must use the
                                 <a
-                                    href="https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055"
+                                    href="https://apps.apple.com/app/id6761301368"
                                     target="_blank"
-                                    rel="noopener noreferrer">(App Store)
+                                    rel="noopener noreferrer">
+                                    beacio extension
+                                </a>
+                                or
+                                <a
+                                    href="https://apps.apple.com/app/id1492822055"
+                                    target="_blank"
+                                    rel="noopener noreferrer">
+                                    Bluefy browser
                                 </a>
                             </small>
                         </p>

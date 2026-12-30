@@ -56,15 +56,17 @@ A quick overview on what this application supports and what is to come!
         <ul style="list-style-type: none; padding-left: 1.5em;">
             <li>✅ <b>Desktop:</b> Any Chromium-based browser <i>(Chrome, Edge, Brave)</i></li>
             <li>✅ <b>Android:</b> Google Chrome</li>
-            <li>✅ <b>iPhone:</b> <a href="https://apps.apple.com/us/app/bluefy-web-ble-browser/id1492822055">Bluefy Browser</a></li>
+            <li>✅ <b>iOS:</b> <a href="https://apps.apple.com/app/id6761301368">beacio extension</a> or <a href="https://apps.apple.com/app/id1492822055">Bluefy browser</a>
+            <br><i style="padding-left: 1.5em;">(If using beacio, ensure <code>Settings → Apps → Safari → Extensions → beacio → Permissions → Other Websites</code> is set to <code>Allow</code>)</i>
+            </li>
         </ul>
     </li>
     <li><b>Supported firmwares:</b>
         <ul style="list-style-type: none; padding-left: 1.5em;">
-            <li>✅ <b><a href="https://docs.researchanddesire.com/ossm/tools/web-flasher" target="_self">OSSM Official</a> by R&D:</b> This is the original shipped firmware</li>
-            <li>✅ <b><a href="https://github.com/fray-d/OSSM-Lite/tree/New-Protocols" target="_self">OSSM Lite</a> by Fray-d <small><i>(New-Protocols branch)</i></small>:</b> Lower latency & live motor configuration</li>
-            <li>✅ <b><a href="https://openvalence.org/" target="_self">OpenValence</a> by AtlanticTM:</b> Highly advanced firmware but requires a hardware mod</li>
-            <li>⬜ <b><a href="https://github.com/ossm-rs/ossm" target="_self">OSSM RS</a>:</b> Rust implementation of the OSSM firmware</li>
+            <li>✅ <b><a href="https://docs.researchanddesire.com/ossm/tools/web-flasher">OSSM Official</a> by R&D:</b> This is the original shipped firmware</li>
+            <li>✅ <b><a href="https://github.com/fray-d/OSSM-Lite/tree/New-Protocols">OSSM Lite</a> by Fray-d <small><i>(New-Protocols branch)</i></small>:</b> Lower latency & live motor configuration</li>
+            <li>✅ <b><a href="https://openvalence.org/">OpenValence</a> by AtlanticTM:</b> Highly advanced firmware but requires a hardware mod</li>
+            <li>⬜ <b><a href="https://github.com/ossm-rs/ossm">OSSM RS</a>:</b> Rust implementation of the OSSM firmware</li>
         </ul>
     </li>
     <li style="margin-top: 0.5em;"><b>Control Features:</b>
