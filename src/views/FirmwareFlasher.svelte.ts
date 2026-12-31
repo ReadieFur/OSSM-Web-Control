@@ -16,7 +16,14 @@ export type FirmwareFlasherProps = ViewManagerProps & FirmwareFlasherParams;
 export class FirmwareFlasher implements Disposable {
     // #region Static helpers
     static async isSupported(): Promise<boolean> {
-        return "serial" in navigator && Object.keys(await Firmwares.fetchManifest(true)).length > 0;
+        if (!("serial" in navigator))
+            return false;
+
+        try { return Object.keys((await Firmwares.fetchManifest(true)).firmwares).length > 0; }
+        catch (error) {
+            console.error(error);
+            return false;
+        }
     }
 
     /** To be consumed immediately by FirmwareFlasher.svelte */
