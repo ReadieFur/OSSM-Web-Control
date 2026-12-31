@@ -39,7 +39,12 @@ export type FirmwaresManifest = {
 export class Firmwares {
     static readonly #basePath = `${base}/firmwares`;
 
-    static async fetchManifest(): Promise<FirmwaresManifest> {
+    static #cachedManifest?: FirmwaresManifest;
+
+    static async fetchManifest(useCache = false): Promise<FirmwaresManifest> {
+        if (useCache && Firmwares.#cachedManifest)
+            return Firmwares.#cachedManifest;
+
         const response = await fetch(`${Firmwares.#basePath}/manifest.json`);
 
         if (!response.ok) {
@@ -77,7 +82,7 @@ export class Firmwares {
             };
         }
 
-        return {
+        return Firmwares.#cachedManifest = {
             buildJob: nodeManifest.job !== "" ? nodeManifest.job : undefined,
             firmwares
         }

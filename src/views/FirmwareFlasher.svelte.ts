@@ -15,8 +15,8 @@ export type FirmwareFlasherProps = ViewManagerProps & FirmwareFlasherParams;
 
 export class FirmwareFlasher implements Disposable {
     // #region Static helpers
-    static isSupported(): boolean {
-        return "serial" in navigator;
+    static async isSupported(): Promise<boolean> {
+        return "serial" in navigator && Object.keys(await Firmwares.fetchManifest(true)).length > 0;
     }
 
     /** To be consumed immediately by FirmwareFlasher.svelte */
@@ -104,7 +104,7 @@ export class FirmwareFlasher implements Disposable {
     }
 
     async #fetchManifests(): Promise<void> {
-        const manifest = await Firmwares.fetchManifest();
+        const manifest = await Firmwares.fetchManifest(true);
         if (isDevMode) console.log("Fetched firmwares: ", manifest); // This logs weirdly if I log the $state object
 
         this.firmwaresBuildJob = manifest.buildJob;

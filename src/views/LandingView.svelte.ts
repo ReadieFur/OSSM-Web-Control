@@ -82,8 +82,10 @@ export class LandingView {
             this.isBleSupported = true;
         }
 
-        this.isFlasherSupported = FirmwareFlasherStatic.isSupported();
-        if (!this.isFlasherSupported) console.log("[Serial] Not supported");
+        FirmwareFlasherStatic.isSupported()
+            .then(r => this.isFlasherSupported = r)
+            .catch(console.error)
+            .finally(() => { if (!this.isFlasherSupported) console.log("[Flasher] Not supported") });
     }
     // #endregion
 
