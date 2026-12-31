@@ -31,7 +31,7 @@ async function checkoutRepository(repoSlug: string, ref: string, targetDir: stri
         await runCmd(["git", "-C", targetDir, "fetch", "origin"], true);
     } else {
         console.log(`Cloning repository recursively to ${targetDir}`);
-        await runCmd(["git", "clone", "--recursive", repoUrl, targetDir], true);
+        await runCmd(["git", "-c", "core.symlinks=true", "clone", "--recursive", repoUrl, targetDir], true);
     }
 
     await runCmd(["git", "-C", targetDir, "checkout", "--detach", ref], true);
@@ -46,6 +46,16 @@ function getRelativePath(rootDir: string, relativePath: string): string {
         throw new Error(`Invalid relative path: '${relativePath}'`);
 
     return targetPath;
+}
+
+function copyExampleSecrets(projectDir: string): void {
+    const examplePath = path.join(projectDir, "src", "secrets.example.h");
+    const secretsPath = path.join(projectDir, "src", "secrets.h");
+
+    if (FS.existsSync(examplePath) && !FS.existsSync(secretsPath)) {
+        FS.copyFileSync(examplePath, secretsPath);
+        console.log(`Created '${secretsPath}' from '${examplePath}'`);
+    }
 }
 
 export async function compileFirmware(firmware: TFirmwareDefinition): Promise<void> {
@@ -98,6 +108,7 @@ export async function compileFirmware(firmware: TFirmwareDefinition): Promise<vo
             const targetWorkDir = getRelativePath(buildDir, subpath);
             if (!FS.existsSync(targetWorkDir)) throw new Error(`Target subpath '${subpath}' does not exist in cloned repository '${repoSlug}'`);
             process.chdir(targetWorkDir);
+            copyExampleSecrets(targetWorkDir);
         }
 
         const pioCmd = ["pio", "run"];
@@ -112,29 +123,66 @@ export async function compileFirmware(firmware: TFirmwareDefinition): Promise<vo
         FS.mkdirSync(artifactDir, { recursive: true });
 
         const flasherArgsPaths = FS.globSync(".pio/build/**/flasher_args.json");
-        if (flasherArgsPaths.length === 0) throw new Error("Build completed but flasher_args.json was not found");
-        const binFiles = FS.globSync(".pio/build/**/*.bin");
-        if (binFiles.length === 0) throw new Error("Build completed but no .bin files were found");
-
-        const flasherArgsJson = JSON.parse(FS.readFileSync(flasherArgsPaths[0], "utf8")) as {
+        const flasherArgsPath = flasherArgsPaths[0];
+        const flasherArgsJson = flasherArgsPath ? JSON.parse(FS.readFileSync(flasherArgsPath, "utf8")) as {
             flash_settings?: {
                 flash_mode?: string,
                 flash_size?: string,
                 flash_freq?: string
             };
             flash_files?: Record<string, string>;
-        };
+        } : null;
+        const hasMissingFlasherFiles = flasherArgsPath !== undefined &&
+            Object.values(notNull(flasherArgsJson?.flash_files)).some(filePath =>
+                !FS.existsSync(path.join(path.dirname(flasherArgsPath), translateFlasherFile(filePath)))
+            );
 
+        if (!flasherArgsPath || hasMissingFlasherFiles) {
+            const factoryPaths = flasherArgsPath
+                ? [path.join(path.dirname(flasherArgsPath), "firmware.factory.bin")].filter(filePath => FS.existsSync(filePath))
+                : FS.globSync(".pio/build/**/firmware.factory.bin");
+            if (factoryPaths.length !== 1) throw new Error("Build completed but a unique firmware.factory.bin was not found");
+
+            const fileName = path.basename(factoryPaths[0]);
+            const fileData = FS.readFileSync(factoryPaths[0]);
+            const manifest = {
+                flashMode: "keep",
+                flashSize: "keep",
+                flashFreq: "keep",
+                binaries: {
+                    [fileName]: {
+                        offset: 0,
+                        sha256: Crypto.createHash("sha256").update(fileData).digest("hex"),
+                        md5: Crypto.createHash("md5").update(fileData).digest("hex")
+                    }
+                }
+            };
+
+            FS.copyFileSync(factoryPaths[0], path.join(artifactDir, fileName));
+            FS.writeFileSync(
+                path.join(artifactDir, "manifest.json"),
+                process.env.GITHUB_ACTIONS === "true" ? JSON.stringify(manifest) : JSON.stringify(manifest, null, 4),
+                "utf-8"
+            );
+            console.log(`Manifest for ${repoRef}: ` + JSON.stringify(manifest, null, 2));
+            return;
+        }
+        const binFiles = FS.globSync(".pio/build/**/*.bin");
+        if (binFiles.length === 0) throw new Error("Build completed but no .bin files were found");
+
+        const validFlasherArgsPath = notNull(flasherArgsPath);
+        if (!flasherArgsJson) throw new Error("Build completed but flasher_args.json was not found");
+        const validFlasherArgsJson = flasherArgsJson;
         const manifestBinaries: Set<string> = new Set();
         const manifest = {
-            flashMode: notNull(flasherArgsJson.flash_settings?.flash_mode),
-            flashSize: notNull(flasherArgsJson.flash_settings?.flash_size) !== "detect" ? flasherArgsJson.flash_settings!.flash_size! : "4m",
-            flashFreq: notNull(flasherArgsJson.flash_settings?.flash_freq),
-            binaries: Object.fromEntries(Object.entries(notNull(flasherArgsJson.flash_files)).map(([offsetStr, filePath]) => {
+            flashMode: notNull(validFlasherArgsJson.flash_settings?.flash_mode),
+            flashSize: notNull(validFlasherArgsJson.flash_settings?.flash_size) !== "detect" ? validFlasherArgsJson.flash_settings!.flash_size! : "4m",
+            flashFreq: notNull(validFlasherArgsJson.flash_settings?.flash_freq),
+            binaries: Object.fromEntries(Object.entries(notNull(validFlasherArgsJson.flash_files)).map(([offsetStr, filePath]) => {
                 const correctedFilePath = translateFlasherFile(filePath);
                 const fileName = path.basename(correctedFilePath);
                 manifestBinaries.add(fileName);
-                const fileData = FS.readFileSync(path.join(path.dirname(flasherArgsPaths[0]), correctedFilePath));
+                const fileData = FS.readFileSync(path.join(path.dirname(validFlasherArgsPath), correctedFilePath));
                 return [fileName, {
                     offset: parseInt(offsetStr, 16),
                     sha256: Crypto.createHash("sha256").update(fileData).digest("hex"),
