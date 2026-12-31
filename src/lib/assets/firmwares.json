@@ -1,4 +1,52 @@
 [
-    "researchanddesire/OSSM#11df63cfd4a0425131acb203da9f0e1db5168c7e/software/firmware#production",
-    "fray-d/OSSM-Lite#e1ff45d8eafbf43e1d6b7f5f9a35a8277faa9b9b/Software#production"
+    {
+        "name": "OSSM Official",
+        "source": "researchanddesire/OSSM#11df63cfd4a0425131acb203da9f0e1db5168c7e",
+        "path": "software/firmware",
+        "env": "production"
+    },
+    {
+        "name": "OSSM Lite",
+        "source": "fray-d/OSSM-Lite#e1ff45d8eafbf43e1d6b7f5f9a35a8277faa9b9b",
+        "path": "Software",
+        "env": "production"
+    },
+    {
+        "name": "OpenValence Flagship",
+        "source": "openvalence/Nucleus#7efbad7467af58a16b0044d32365a1136a9db53c",
+        "dependencies": [
+            {
+                "source": "openvalence/Kinetic",
+                "refFile": "kinetic.pin"
+            },
+            {
+                "source": "openvalence/Valence",
+                "refFile": "valence.pin"
+            }
+        ],
+        "path": "flagship_p4",
+        "env": "flagship_p4"
+    },
+    {
+        "name": "OpenValence Nucleus",
+        "source": "openvalence/Nucleus#7efbad7467af58a16b0044d32365a1136a9db53c",
+        "dependencies": [
+            {
+                "source": "openvalence/Kinetic",
+                "refFile": "kinetic.pin"
+            },
+            {
+                "source": "openvalence/Valence",
+                "refFile": "valence.pin"
+            }
+        ],
+        "path": "flagship_p4",
+        "env": "flagship_p4_barnacle"
+    },
+    {
+        "name": "OpenValence Barnacle",
+        "source": "openvalence/Nucleus#7efbad7467af58a16b0044d32365a1136a9db53c",
+        "path": "barnacle_shim",
+        "env": "barnacle_shim"
+    }
 ]

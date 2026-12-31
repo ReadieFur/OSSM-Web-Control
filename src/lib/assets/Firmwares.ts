@@ -1,9 +1,9 @@
 import { base } from '$app/paths';
 import _firmwaresJson from "$lib/assets/firmwares.json";
 import { type FlashModeValues, type FlashFreqValues, type FlashSizeValues } from "esptool-js";
+import { type TFirmwaresJson, firmwareSourceKey } from "$lib/assets/FirmwareDefinitions";
 
-type TSimpleFirmwaresJson = ReadonlyArray<string>;
-const simpleFirmwares: ReadonlySet<TSimpleFirmwaresJson[number]> = new Set(_firmwaresJson satisfies TSimpleFirmwaresJson);
+const firmwareDefinitions: TFirmwaresJson = _firmwaresJson;
 
 type TNodeFirmwaresManifest = {
     job: string,
@@ -23,6 +23,7 @@ export type FirmwaresManifest = {
     buildJob?: string,
     firmwares: Record<string,
         {
+            name: string,
             source: {
                 author: string,
                 repo: string,
@@ -54,25 +55,25 @@ export class Firmwares {
         const firmwares: FirmwaresManifest["firmwares"] = {};
         const nodeManifest = await response.json() as TNodeFirmwaresManifest;
 
-        // Retains order that is defined in firmwares.json (due to how firmware builder pipeline works this order is lost)
-        const orderedSources = [
-            ...[...simpleFirmwares].filter(source => source in nodeManifest.firmwares),
-            ...Object.keys(nodeManifest.firmwares).filter(source => !simpleFirmwares.has(source)) // Should always return nothing
-        ];
-
-        for (const source of orderedSources) {
+        // Retains order that is defined in firmwares.json
+        for (const definition of firmwareDefinitions) {
+            const source = firmwareSourceKey(definition);
             const manifest = nodeManifest.firmwares[source];
-            const [, author, repo, tag = undefined, subPath = undefined, pioEnv = undefined] = source.match(/^([^/#]+)\/([^#]+)#([^/#]+)(?:\/([^#]+))?(?:#(.+))?$/)!;
+            if (!manifest) continue;
+
+            const [repository, tag] = definition.source.split("#");
+            const [author, repo] = repository.split("/");
 
             firmwares[source] = {
+                ...manifest,
+                name: definition.name ?? repo.replace(/[-_]/g, ' '),
                 source: {
                     author,
                     repo,
                     tag,
-                    subPath,
-                    pioEnv
-                },
-                ...manifest
+                    subPath: definition.path,
+                    pioEnv: definition.env
+                }
             };
         }
 

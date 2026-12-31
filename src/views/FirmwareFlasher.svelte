@@ -37,7 +37,7 @@
                     <Select id="firmware-select" bind:value={self.selectedFirmware}>
                         {#each self.firmwaresManifest as [key, manifest] (key)}
                             <option value="{key}">
-                                {manifest.source.repo.replace(/[-_]/g, ' ')}
+                                {manifest.name}
                                 <!-- <small>by {manifest.source.author}</small> -->
                             </option>
                         {/each}

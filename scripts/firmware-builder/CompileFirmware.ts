@@ -3,6 +3,7 @@ import * as OS from "os";
 import path from "path";
 import * as Crypto from 'crypto';
 import { runCmd } from "./Common.js";
+import { type TFirmwareDefinition, firmwareSourceKey } from "../../src/lib/assets/FirmwareDefinitions.js";
 
 function notNull<T>(obj: T | undefined): T {
     if (obj === undefined || obj === null) throw new Error("Object was null");
@@ -19,44 +20,82 @@ function translateFlasherFile(file: string): string {
     }
 }
 
-export async function compileFirmware(repoRef: string): Promise<void> {
-    // Regex pattern for: [author]/[repo]#[sha]</path><#pio_environment>
-    const match = repoRef.match(/^([^#]+)#([^/#]+)(?:\/([^#]+))?(?:#(.+))?$/);
-    if (!match) throw new Error(`Invalid firmware reference format: '${repoRef}'`);
-    const [, repoSlug, ref, subpath, pioEnv] = match;
-
+async function checkoutRepository(repoSlug: string, ref: string, targetDir: string): Promise<void> {
     const repoUrl = `https://github.com/${repoSlug}.git`;
+
+    if (FS.existsSync(targetDir)) {
+        const remote = await runCmd(["git", "-C", targetDir, "remote", "get-url", "origin"], true);
+        if (remote.stdout.trim() !== repoUrl) throw new Error(`Unexpected repository at '${targetDir}'`);
+
+        console.log(`Using cached repository at ${targetDir}`);
+        await runCmd(["git", "-C", targetDir, "fetch", "origin"], true);
+    } else {
+        console.log(`Cloning repository recursively to ${targetDir}`);
+        await runCmd(["git", "clone", "--recursive", repoUrl, targetDir], true);
+    }
+
+    await runCmd(["git", "-C", targetDir, "checkout", "--detach", ref], true);
+    await runCmd(["git", "-C", targetDir, "submodule", "update", "--init", "--recursive"], true);
+}
+
+function getRelativePath(rootDir: string, relativePath: string): string {
+    const targetPath = path.resolve(rootDir, relativePath);
+    const relative = path.relative(rootDir, targetPath);
+
+    if (relative === "" || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))
+        throw new Error(`Invalid relative path: '${relativePath}'`);
+
+    return targetPath;
+}
+
+export async function compileFirmware(firmware: TFirmwareDefinition): Promise<void> {
+    const repoRef = firmwareSourceKey(firmware);
+
+    // Regex pattern for: [author]/[repo]#[sha]
+    const match = firmware.source.match(/^([^/#]+\/[^/#]+)#([^/#]+)$/);
+    if (!match) throw new Error(`Invalid firmware reference format: '${firmware.source}'`);
+
+    const [, repoSlug, ref] = match;
+    const subpath = firmware.path;
+    const pioEnv = firmware.env;
+
     const rootDir = process.cwd();
     const uriName = encodeURIComponent(repoRef);
-    const buildDir = process.env.GITHUB_ACTIONS === "true"
+    const workspaceDir = process.env.GITHUB_ACTIONS === "true"
         ? path.join(OS.tmpdir(), uriName)
-        : path.join(rootDir, ".firmware-builder", Crypto.createHash('sha1').update(uriName).digest('hex').substring(0, 8)); // Short hash for localdev because windows 260 char limit :/
+        : path.join(rootDir, ".firmware-builder", "workspaces", Crypto.createHash('sha1').update(uriName).digest('hex').substring(0, 8));
 
-    // Check if the build directory already exists (for localdev speedup)
-    let gitInitialized = false;
-    if (FS.existsSync(buildDir) && FS.statSync(path.join(buildDir, ".git"), { throwIfNoEntry: false })?.isDirectory()) {
-        const res = await runCmd(["git", "-C", buildDir, "remote", "get-url", "origin"], true);
-        gitInitialized = res.status === 0 && res.stdout.trim() === repoUrl;
-    }
+    const repoName = repoSlug.split("/")[1];
+    const buildDir = path.join(workspaceDir, repoName);
 
-    if (gitInitialized) {
-        console.log(`Using cached repository at ${buildDir}`);
-        await runCmd(["git", "-C", buildDir, "fetch", "origin"], true);
-    } else {
-        if (FS.existsSync(buildDir)) throw new Error(`Target build directory is not empty: '${buildDir}'`)
-        console.log(`Cloning repository recursively to ${buildDir}`);
-        await runCmd(["git", "clone", "--recursive", repoUrl, buildDir], true);
-    }
-
-    process.chdir(buildDir);
+    FS.mkdirSync(workspaceDir, { recursive: true });
 
     try {
-        // Checkout the specific commit SHA or ref and update submodules
-        await runCmd(["git", "checkout", ref], true);
-        await runCmd(["git", "submodule", "update", "--init", "--recursive"], true);
+        await checkoutRepository(repoSlug, ref, buildDir);
+
+        const checkoutNames = new Set([repoName]);
+
+        for (const dependency of firmware.dependencies ?? []) {
+            if (!/^[^/#]+\/[^/#]+$/.test(dependency.source))
+                throw new Error(`Invalid dependency source: '${dependency.source}'`);
+
+            const dependencyName = dependency.source.split("/")[1];
+            if (checkoutNames.has(dependencyName))
+                throw new Error(`Duplicate checkout name: '${dependencyName}'`);
+            checkoutNames.add(dependencyName);
+
+            const refPath = getRelativePath(buildDir, dependency.refFile);
+            const dependencyRef = FS.readFileSync(refPath, "utf-8").split(/\r?\n/)[0].trim();
+            if (!/^[a-fA-F0-9]{40}$/.test(dependencyRef))
+                throw new Error(`Invalid dependency commit in '${dependency.refFile}'`);
+
+            await checkoutRepository(dependency.source, dependencyRef, path.join(workspaceDir, dependencyName));
+        }
+
+        process.chdir(buildDir);
 
         if (subpath) {
-            const targetWorkDir = path.join(buildDir, subpath);
+            const targetWorkDir = getRelativePath(buildDir, subpath);
             if (!FS.existsSync(targetWorkDir)) throw new Error(`Target subpath '${subpath}' does not exist in cloned repository '${repoSlug}'`);
             process.chdir(targetWorkDir);
         }
@@ -122,7 +161,7 @@ export async function compileFirmware(repoRef: string): Promise<void> {
             console.log(`Collected file for artifact: '${fileName}'`);
         }
 
-        if (collectedBinaries.size === manifestBinaries.size && [...collectedBinaries].every(i => manifestBinaries.has(i)))
+        if (![...manifestBinaries].every(i => collectedBinaries.has(i)))
             throw new Error("Collected files did not match that of the manifest")
 
         FS.writeFileSync(
@@ -140,7 +179,12 @@ async function main(): Promise<void> {
     if (!process.argv[2])
         process.exit(1);
 
-    await compileFirmware(process.argv[2]);
+    const firmwares = JSON.parse(FS.readFileSync("src/lib/assets/firmwares.json", "utf-8")) as TFirmwareDefinition[];
+    const firmware = firmwares.find(item => firmwareSourceKey(item) === process.argv[2]);
+
+    if (!firmware) throw new Error(`Firmware definition not found: '${process.argv[2]}'`);
+
+    await compileFirmware(firmware);
 }
 
 if (import.meta.main)
